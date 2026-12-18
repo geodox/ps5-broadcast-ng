@@ -1,0 +1,7 @@
+out/
+*.o
+*.elf
+*.bin
+*.log
+.DS_Store
+AGENTS.md
