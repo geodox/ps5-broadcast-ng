@@ -25,6 +25,7 @@ Everything runs in memory from a single ELF payload — a reboot returns your co
 ## Before Installing
 
 - **Requirements:** A homebrew-enabled PS5 with a payload loader (`elfldr` on port `9021`, autoloader, etc.).
+- **Supported Firmware:** **11.00**, **11.20**, **11.60**, **12.60**, **13.20**, **13.60** (firmware-independent Hermes vtable discovery + automatic `libSceAvcap2` layout detection).
 - **Compatibility:** Works alongside [ps5-wh-widgets](https://github.com/geodox/ps5-wh-widgets) and [ps5-discord-ng](https://github.com/geodox/ps5-discord-ng) in any load order (chains cleanly in `libhermes-0.11.sprx` and coalesces `SceShellUI` reloads via `ps5-shellui-coord`).
 
 ---

@@ -317,7 +317,7 @@ static const char PRELUDE_CC[] =
 "  if(typeof x.getProperty==='function'&&typeof x.setup==='function'&&('eventStateChanged' in x))hookBroadcast(x);"
 "  if(typeof x.getConnectionStatusScene==='function'&&typeof x.getPlayingBigAppTitleId==='function'&&typeof x.getApplicationInfo==='function'&&typeof x.getAccountInfo==='function')hookHelpers(x);"
 "  if(typeof x.getCountryConfig==='function'&&typeof x.getLinkingStatus==='function'&&typeof x.getMetadata==='function'&&typeof x.getThirdPartyArray==='function')hookThirdParty(x);"
-"  if(typeof x.getRestriction==='function'&&typeof x.isWithInRangeForCSus==='function')hookRestriction(x);"
+"  if(typeof x.getRestriction==='function')hookRestriction(x);"
 "  if(typeof x.checkServiceAvailability==='function'&&typeof x.getAvailableServices==='function')hookShare(x);"
 "  if(typeof x.jsx==='function'&&typeof x.jsxs==='function'&&('Fragment' in x))hookJsx(x);"
 "  if(x.LinkingPS&&typeof x.LinkingPS.openURL==='function')hookLinking(x.LinkingPS);"
@@ -958,7 +958,7 @@ void hermes_ui_poll(pid_t shell_pid, fn_remote_read_t r_read, fn_remote_write_t 
         r_write(shell_pid, g_cave_addr + CTX_OV_HASH, shash, 20);
         r_write(shell_pid, g_cave_addr + CTX_OV_MATCHED, &one, 8);
         r_write(shell_pid, g_cave_addr + CTX_REQ_STATUS, &st, 8);
-        slog("[hermes_ui] matched NPXS40297 Overlay HBC (%llu B, hash=%s) -> injected Live Chat overlay prelude\n",
+        slog("[hermes_ui] matched Overlay HBC (%llu B, hash=%s) -> injected Live Chat overlay prelude\n",
              (unsigned long long)src_sz, hshort);
     } else {
         uint32_t sc = 0;
