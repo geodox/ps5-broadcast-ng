@@ -4,13 +4,18 @@
 #include <stddef.h>
 #include <stdint.h>
 
+#define AVCAP_CODEC_AAC  0u /* SceAvCapture native AAC-LC (48 kHz stereo) */
+#define AVCAP_CODEC_OPUS 1u /* SceAvCapture Opus / libopus (48 kHz stereo) */
+
 typedef struct stream_avcap_cfg {
-    uint32_t width;      /* 1280 or 1920 */
-    uint32_t height;     /* 720 or 1080 */
-    uint32_t fps;        /* 30 or 60 */
-    uint32_t bitrate;    /* bps, e.g. 5000000 */
-    uint32_t audio_bps;  /* Opus bitrate, e.g. 128000 */
+    uint32_t width;       /* 1280, 1920, 2560, 3840 */
+    uint32_t height;      /* 720, 1080, 1440, 2160 */
+    uint32_t fps;         /* 30 or 60 */
+    uint32_t bitrate;     /* bps, e.g. 6000000 */
+    uint32_t audio_bps;   /* bps, e.g. 128000 */
+    uint32_t audio_codec; /* AVCAP_CODEC_AAC or AVCAP_CODEC_OPUS */
     uint32_t full_screen; /* 1 = whole screen incl. system UI (Home), 0 = game only */
+    uint32_t include_mic; /* 1 = capture & mix DualSense/USB mic into audio */
 } stream_avcap_cfg_t;
 
 typedef struct stream_avcap stream_avcap_t;
@@ -43,5 +48,11 @@ int stream_avcap_ensure_audio(stream_avcap_t *cap);
  */
 int stream_avcap_read_audio_opus(stream_avcap_t *cap,
                                  uint8_t *out, size_t out_cap);
+
+/* Blocking read of one raw AAC-LC frame (48kHz stereo, ADTS stripped if present).
+ * Returns frame length in bytes, 0 on empty/retry, or <0 on fatal error.
+ */
+int stream_avcap_read_audio_aac(stream_avcap_t *cap,
+                                uint8_t *out, size_t out_cap);
 
 #endif

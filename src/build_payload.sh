@@ -16,11 +16,26 @@ export PATH="$PS5_PAYLOAD_SDK/bin:$PATH"
 CC="$PS5_PAYLOAD_SDK/bin/prospero-clang"
 CXX="$PS5_PAYLOAD_SDK/bin/prospero-clang++"
 
+# Load optional gitignored local build credentials (.env.local) if present
+if [ -f "$ROOT/.env.local" ]; then
+    # shellcheck disable=SC1091
+    source "$ROOT/.env.local"
+fi
+
 GIT_SHA="$(git -C "$ROOT" rev-parse --short HEAD 2>/dev/null || echo dev)"
 CFLAGS="-Wall -Wextra -O2 -DBNG_GIT_SHA=\"$GIT_SHA\" -I$HERE -I$PREFIX/include"
+if [ -n "${BNG_YT_CLIENT_ID:-}" ]; then
+    CFLAGS="$CFLAGS -DBNG_DEFAULT_YT_CLIENT_ID=\"$BNG_YT_CLIENT_ID\""
+fi
+if [ -n "${BNG_YT_CLIENT_SECRET:-}" ]; then
+    CFLAGS="$CFLAGS -DBNG_DEFAULT_YT_CLIENT_SECRET=\"$BNG_YT_CLIENT_SECRET\""
+fi
+
+# Rebuild hermes_cave -> src/caves_embed.h first
+bash "$ROOT/caves/build_caves.sh"
 
 OBJS=()
-for f in main kmem_lock libressl_dyn stream_log stream_avcap; do
+for f in main kmem_lock libressl_dyn https_client stream_log mic_cap stream_avcap rtmp_pub vault bng_config twitch_helix youtube_api chat_client broadcast web_ui hermes_ui; do
     "$CC" $CFLAGS -c "$HERE/$f.c" -o "$BUILD/$f.o"
     OBJS+=("$BUILD/$f.o")
 done
@@ -36,6 +51,7 @@ done
 
 "$CXX" "${OBJS[@]}" $KMEM_WRAP \
     "$PREFIX/lib/libopus.a" \
+    "$PREFIX/lib/libfdk-aac.a" \
     -lpthread -lkernel_sys \
     -o "$OUT/ps5-broadcast-ng.elf"
 

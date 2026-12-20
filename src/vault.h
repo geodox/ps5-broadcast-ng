@@ -1,0 +1,41 @@
+/* Console-bound encrypted stream-key vault (/data/broadcast-ng/vault.bin).
+ * Uses AES-256-GCM (libSceLibreSsl3) with a key derived from the PS5's
+ * OpenPsId + per-file random salt so copied files cannot be decrypted off-console.
+ */
+#ifndef VAULT_H
+#define VAULT_H
+
+#include <stdint.h>
+
+#define BNG_VAULT_DIR  "/data/broadcast-ng"
+#define BNG_VAULT_PATH "/data/broadcast-ng/vault.bin"
+
+typedef struct bng_vault_keys {
+    char twitch_key[256];
+    char youtube_key[256];
+    char custom_key[256];
+    /* Twitch Helix OAuth credentials (encrypted in vault.bin) */
+    char twitch_client_id[64];
+    char twitch_access_token[256];
+    char twitch_refresh_token[256];
+    char twitch_broadcaster_id[32];
+    char twitch_login[64];
+    /* YouTube Data API v3 OAuth credentials (encrypted in vault.bin) */
+    char youtube_client_id[160];
+    char youtube_client_secret[128];
+    char youtube_access_token[256];
+    char youtube_refresh_token[256];
+    char youtube_channel_name[128];
+    char youtube_broadcast_id[64];
+} bng_vault_keys_t;
+
+/* Load and decrypt stream keys from BNG_VAULT_PATH. Returns 0 on success. */
+int  vault_load(bng_vault_keys_t *out);
+
+/* Encrypt and save stream keys to BNG_VAULT_PATH (chmod 0600). Returns 0 on success. */
+int  vault_save(const bng_vault_keys_t *keys);
+
+/* Safely zero a bng_vault_keys_t buffer. */
+void vault_zero(bng_vault_keys_t *keys);
+
+#endif

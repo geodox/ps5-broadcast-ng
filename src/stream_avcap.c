@@ -1,6 +1,8 @@
 #include "stream_avcap.h"
+#include "mic_cap.h"
 #include "stream_log.h"
 
+#include <fdk-aac/aacenc_lib.h>
 #include <opus/opus.h>
 #include <ps5/kernel.h>
 #include <stdatomic.h>
@@ -160,12 +162,16 @@ struct stream_avcap {
     uint8_t *abuf;
     size_t   acap;
 
-    /* 48kHz stereo float32 ring -> 960-sample Opus frames */
+    /* 48kHz stereo float32 ring -> 960-sample Opus or 1024-sample FDK-AAC frames */
     float pcm_ring[4096 * 2];
     size_t pcm_frames;
     OpusEncoder *opus;
+    HANDLE_AACENCODER aac_enc;
+    int mic_started;
 
-    /* SceAvCapture's own Opus encoder (OpenAudio format 2) */
+    /* SceAvCapture's own Opus/AAC encoder (OpenAudio format 1=AAC, 2=Opus) */
+    int server_aac;         /* ah delivers AAC frames */
+    int server_aac_logged;
     int server_opus;        /* ah delivers Opus packets */
     int server_opus_failed; /* format 2 rejected or not Opus: use PCM + libopus */
     int server_opus_logged;
@@ -514,9 +520,13 @@ stream_avcap_t *stream_avcap_open(const stream_avcap_cfg_t *cfg) {
     c->abuf = aligned_alloc(64, c->acap);
     if (!c->vbuf || !c->abuf) goto fail;
 
-    slog("[avcap] opened %ux%u@%u %u bps source=%u (vh=%#lx ah=%#lx opus=%p)\n",
+    if (cfg->include_mic) {
+        if (mic_cap_start() == 0) c->mic_started = 1;
+    }
+
+    slog("[avcap] opened %ux%u@%u %u bps source=%u (vh=%#lx ah=%#lx opus=%p mic=%d)\n",
          cfg->width, cfg->height, fps_num, bitrate, vsource,
-         (unsigned long)c->vh, (unsigned long)c->ah, (void *)c->opus);
+         (unsigned long)c->vh, (unsigned long)c->ah, (void *)c->opus, c->mic_started);
     return c;
 
 fail:
@@ -526,6 +536,7 @@ fail:
 
 #define AVCAP_ERR_BUSY ((int)0x81950008)
 #define AVCAP_AUDIO_PCM  0u /* 48 kHz stereo float32 PCM */
+#define AVCAP_AUDIO_AAC  1u /* SceAvCapture encodes AAC-LC (sceM4aacEnc): 48 kHz stereo */
 #define AVCAP_AUDIO_OPUS 2u /* SceAvCapture encodes Opus: 48 kHz stereo, 20 ms frames */
 
 /* OpenAudio on profile 5 (share ring) or profile 2 (Remote Play 4K) + Start. */
@@ -536,13 +547,19 @@ static int open_audio_fmt(stream_avcap_t *c, uint32_t format, uint64_t *out_ah) 
     if (c->use_rp4k) {
         put32(ap + 0x10, 2); /* per-client audio device class */
         put32(ap + 0x14, 2); /* Remote Play system mix */
-        put32(ap + 0x18, AVCAP_AUDIO_PCM);
+        put32(ap + 0x18, format == AVCAP_AUDIO_AAC ? AVCAP_AUDIO_AAC : AVCAP_AUDIO_PCM);
         put32(ap + 0x1c, RA_FID_REMOTEPLAY_4K);
+        if (format == AVCAP_AUDIO_AAC) {
+            put32(ap + 0x28, c->cfg.audio_bps ? c->cfg.audio_bps : 128000u);
+        }
     } else {
         put32(ap + 0x10, 0);
         put32(ap + 0x14, 5);
         put32(ap + 0x18, format);
-        if (format == AVCAP_AUDIO_OPUS) {
+        if (format == AVCAP_AUDIO_AAC) {
+            put32(ap + 0x1c, RA_FID_SCREEN_SHARE);
+            put32(ap + 0x28, c->cfg.audio_bps ? c->cfg.audio_bps : 128000u);
+        } else if (format == AVCAP_AUDIO_OPUS) {
             put32(ap + 0x1c, RA_FID_SCREEN_SHARE); /* feature id for the encoder registration */
             put32(ap + 0x28, c->cfg.audio_bps ? c->cfg.audio_bps : 128000u);
             put32(ap + 0x30, 0);                   /* 960-sample frames */
@@ -560,12 +577,59 @@ static int open_audio_fmt(stream_avcap_t *c, uint32_t format, uint64_t *out_ah) 
     return 0;
 }
 
-/* Prefers SceAvCapture's Opus encoder and falls back to PCM + libopus.
+static int init_fdk_aac(stream_avcap_t *c) {
+    if (c->aac_enc) return 0;
+    if (aacEncOpen(&c->aac_enc, 0, 2) != AACENC_OK) return -1;
+    uint32_t bps = c->cfg.audio_bps ? c->cfg.audio_bps : 128000u;
+    if (aacEncoder_SetParam(c->aac_enc, AACENC_AOT, AOT_AAC_LC) != AACENC_OK ||
+        aacEncoder_SetParam(c->aac_enc, AACENC_SAMPLERATE, 48000) != AACENC_OK ||
+        aacEncoder_SetParam(c->aac_enc, AACENC_CHANNELMODE, MODE_2) != AACENC_OK ||
+        aacEncoder_SetParam(c->aac_enc, AACENC_CHANNELORDER, 1) != AACENC_OK ||
+        aacEncoder_SetParam(c->aac_enc, AACENC_BITRATE, bps) != AACENC_OK ||
+        aacEncoder_SetParam(c->aac_enc, AACENC_TRANSMUX, TT_MP4_RAW) != AACENC_OK ||
+        aacEncEncode(c->aac_enc, NULL, NULL, NULL, NULL) != AACENC_OK) {
+        aacEncClose(&c->aac_enc);
+        c->aac_enc = NULL;
+        return -1;
+    }
+    return 0;
+}
+
+/* Opens SceAvCapture AAC (when audio_codec == AVCAP_CODEC_AAC) or Opus + libopus fallback.
+ * When mic mixing is active, captures 48 kHz float32 PCM and encodes via FDK-AAC or libopus.
  * On the Home screen OpenAudio returns 0x81950008 (busy) until a game runs. */
 static int open_audio(stream_avcap_t *c) {
     uint64_t ah = 0;
     int rc;
-    if (!c->use_rp4k && !c->server_opus_failed) {
+    if (c->cfg.audio_codec == AVCAP_CODEC_AAC) {
+        if (c->mic_started) {
+            rc = open_audio_fmt(c, AVCAP_AUDIO_PCM, &ah);
+            if (rc < 0) return rc;
+            if (init_fdk_aac(c) != 0) {
+                g_av.Stop(ah);
+                g_av.Close(ah);
+                slog("[avcap] FDK-AAC init failed; falling back to HW AAC without mic\n");
+            } else {
+                c->ah = ah;
+                c->a_started = 1;
+                c->server_aac = 0;
+                slog("[avcap] audio: PCM + mic mix -> FDK-AAC (%u bps)\n",
+                     c->cfg.audio_bps ? c->cfg.audio_bps : 128000u);
+                return 0;
+            }
+        }
+        rc = open_audio_fmt(c, AVCAP_AUDIO_AAC, &ah);
+        if (rc == 0) {
+            c->ah = ah;
+            c->a_started = 1;
+            c->server_aac = 1;
+            slog("[avcap] audio: SceAvCapture AAC-LC encoder (%u bps)\n",
+                 c->cfg.audio_bps ? c->cfg.audio_bps : 128000u);
+            return 0;
+        }
+        return rc;
+    }
+    if (!c->mic_started && !c->use_rp4k && !c->server_opus_failed) {
         rc = open_audio_fmt(c, AVCAP_AUDIO_OPUS, &ah);
         if (rc == 0) {
             c->ah = ah;
@@ -621,7 +685,9 @@ void stream_avcap_close(stream_avcap_t *c) {
             g_av.ra_change_state(RA_FID_SCREEN_SHARE, "STOP", 0, (uint32_t)getpid());
         }
     }
+    if (c->mic_started) mic_cap_stop();
     if (c->opus) opus_encoder_destroy(c->opus);
+    if (c->aac_enc) aacEncClose(&c->aac_enc);
     free(c->vbuf);
     free(c->abuf);
     free(c);
@@ -776,10 +842,83 @@ int stream_avcap_read_audio_opus(stream_avcap_t *c,
         c->pcm_frames += got_frames;
     }
 
+    if (c->mic_started) mic_cap_mix_stereo_f32(c->pcm_ring, 960, 1.0f);
     int enc = opus_encode_float(c->opus, c->pcm_ring, 960, out, (opus_int32)out_cap);
     c->pcm_frames -= 960;
     if (c->pcm_frames > 0) {
         memmove(c->pcm_ring, c->pcm_ring + 960 * 2, c->pcm_frames * 2 * sizeof(float));
     }
     return enc;
+}
+
+int stream_avcap_read_audio_aac(stream_avcap_t *c,
+                                uint8_t *out, size_t out_cap) {
+    if (!c || !c->a_started) return -1;
+    if (!c->server_aac) {
+        if (!c->aac_enc) return -1;
+        while (c->pcm_frames < 1024) {
+            uint8_t ainfo[0x10] = {0};
+            int n = g_av.ReadAudio(c->ah, c->abuf, c->acap, ainfo, 0 /* blocking */);
+            if (n < 0) return n;
+            size_t got_frames = (size_t)n / (2 * sizeof(float));
+            if (c->pcm_frames + got_frames > 4096) c->pcm_frames = 0;
+            memcpy(c->pcm_ring + c->pcm_frames * 2, c->abuf, got_frames * 2 * sizeof(float));
+            c->pcm_frames += got_frames;
+        }
+        if (c->mic_started) mic_cap_mix_stereo_f32(c->pcm_ring, 1024, 1.0f);
+        int16_t pcm16[1024 * 2];
+        for (size_t i = 0; i < 1024 * 2; i++) {
+            float v = c->pcm_ring[i];
+            if (v > 1.0f) v = 1.0f; else if (v < -1.0f) v = -1.0f;
+            pcm16[i] = (int16_t)(v * 32767.0f);
+        }
+        c->pcm_frames -= 1024;
+        if (c->pcm_frames > 0) {
+            memmove(c->pcm_ring, c->pcm_ring + 1024 * 2, c->pcm_frames * 2 * sizeof(float));
+        }
+
+        AACENC_BufDesc in_buf = {0}, out_buf = {0};
+        AACENC_InArgs  in_args = {0};
+        AACENC_OutArgs out_args = {0};
+        void *in_ptr = pcm16, *out_ptr = out;
+        int in_id = IN_AUDIO_DATA, out_id = OUT_BITSTREAM_DATA;
+        int in_sz = (int)sizeof(pcm16), out_sz = (int)out_cap;
+        int in_el = 2, out_el = 1;
+        in_buf.numBufs = 1; in_buf.bufs = &in_ptr; in_buf.bufferIdentifiers = &in_id;
+        in_buf.bufSizes = &in_sz; in_buf.bufElSizes = &in_el;
+        out_buf.numBufs = 1; out_buf.bufs = &out_ptr; out_buf.bufferIdentifiers = &out_id;
+        out_buf.bufSizes = &out_sz; out_buf.bufElSizes = &out_el;
+        in_args.numInSamples = 1024 * 2;
+
+        if (aacEncEncode(c->aac_enc, &in_buf, &out_buf, &in_args, &out_args) != AACENC_OK)
+            return 0;
+        return out_args.numOutBytes;
+    }
+    uint8_t ainfo[0x10] = {0};
+    int n = g_av.ReadAudio(c->ah, c->abuf, c->acap, ainfo, 0 /* blocking */);
+    if (n < 0) return n;
+    if (n == 0) return 0;
+
+    if (c->server_aac_logged < 3) {
+        c->server_aac_logged++;
+        slog("[avcap] aac pkt n=%d head=%02x %02x %02x %02x %02x %02x %02x info=%016llx %016llx\n", n,
+             n > 0 ? c->abuf[0] : 0, n > 1 ? c->abuf[1] : 0, n > 2 ? c->abuf[2] : 0,
+             n > 3 ? c->abuf[3] : 0, n > 4 ? c->abuf[4] : 0, n > 5 ? c->abuf[5] : 0,
+             n > 6 ? c->abuf[6] : 0,
+             (unsigned long long)get64(ainfo), (unsigned long long)get64(ainfo + 8));
+    }
+
+    /* Strip ADTS header (7 bytes, or 9 bytes if protection_absent == 0) if present */
+    const uint8_t *src = c->abuf;
+    size_t len = (size_t)n;
+    if (len > 7 && src[0] == 0xff && (src[1] & 0xf0) == 0xf0) {
+        size_t hdr = (src[1] & 0x01) ? 7u : 9u;
+        if (len > hdr) {
+            src += hdr;
+            len -= hdr;
+        }
+    }
+    if (len > out_cap) return 0;
+    memcpy(out, src, len);
+    return (int)len;
 }

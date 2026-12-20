@@ -1,0 +1,41 @@
+#ifndef BNG_CONFIG_H
+#define BNG_CONFIG_H
+
+#include "vault.h"
+#include <stdint.h>
+
+#define BNG_DATA_DIR    "/data/broadcast-ng"
+#define BNG_CONFIG_PATH "/data/broadcast-ng/config.json"
+
+typedef struct bng_config {
+    char             preset[32];       /* "twitch", "youtube", "custom" */
+    char             twitch_url[256];
+    char             youtube_url[256];
+    char             custom_url[512];
+    bng_vault_keys_t keys;             /* stored ONLY in AES-256-GCM vault.bin */
+    uint32_t         width;            /* 1280, 1920, 2560, 3840 */
+    uint32_t         height;           /* 720, 1080, 1440, 2160 */
+    uint32_t         fps;              /* 30 or 60 */
+    uint32_t         video_kbps;       /* 1000..25000 */
+    uint32_t         audio_kbps;       /* 64..320 */
+    uint32_t         audio_codec;      /* 0 = AAC-LC (Twitch/YouTube), 1 = Opus (Enhanced RTMP) */
+    uint32_t         full_screen;      /* 0 = game only, 1 = whole screen */
+    uint32_t         auto_reconnect;   /* 0 or 1 */
+    uint32_t         multistream;      /* 0 = active preset only, 1 = all enabled targets */
+    uint32_t         enable_twitch;    /* 0 or 1 (used when multistream=1) */
+    uint32_t         enable_youtube;   /* 0 or 1 (used when multistream=1) */
+    uint32_t         enable_custom;    /* 0 or 1 (used when multistream=1) */
+    uint32_t         display_comments; /* 0 or 1: show live chat overlay on PS5 */
+    uint32_t         include_mic;      /* 0 or 1: capture & mix DualSense/USB mic audio */
+    char             overlay_pos[16];  /* "topLeft", "topRight", "bottomLeft", "bottomRight" */
+} bng_config_t;
+
+void        bng_config_defaults(bng_config_t *cfg);
+void        bng_config_sanitize(bng_config_t *cfg);
+int         bng_config_load(bng_config_t *cfg);
+int         bng_config_save(const bng_config_t *cfg);
+
+const char *bng_config_active_url(const bng_config_t *cfg);
+const char *bng_config_active_key(const bng_config_t *cfg);
+
+#endif

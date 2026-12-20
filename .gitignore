@@ -4,4 +4,5 @@ out/
 *.bin
 *.log
 .DS_Store
+.env.local
 AGENTS.md
