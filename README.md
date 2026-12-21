@@ -10,6 +10,7 @@ No PSN account, no PC, no capture card, and no developer apps to create.
 Everything runs in memory from a single ELF payload — a reboot returns your console to stock.
 
 [![PS5](https://img.shields.io/badge/Platform-PlayStation%205-174B91?style=for-the-badge)](#before-installing)
+[![Firmware](https://img.shields.io/badge/Firmware-11.00%20%E2%80%93%2013.60-168E78?style=for-the-badge)](#before-installing)
 [![Streaming](https://img.shields.io/badge/Protocol-RTMP%20%2F%20RTMPS%20%2F%20E--RTMP-9146FF?style=for-the-badge)](#features)
 [![Multistream](https://img.shields.io/badge/Multistream-Twitch%20%2B%20YouTube%20%2B%20Custom-FF3B30?style=for-the-badge)](#simultaneous-multistream)
 [![MIT License](https://img.shields.io/badge/License-MIT-556477?style=for-the-badge)](LICENSE)
