@@ -12,6 +12,7 @@ void bng_config_defaults(bng_config_t *cfg) {
     snprintf(cfg->preset, sizeof(cfg->preset), "twitch");
     snprintf(cfg->twitch_url, sizeof(cfg->twitch_url), "rtmp://live.twitch.tv/app");
     snprintf(cfg->youtube_url, sizeof(cfg->youtube_url), "rtmps://a.rtmps.youtube.com/live2");
+    snprintf(cfg->facebook_url, sizeof(cfg->facebook_url), "rtmps://live-api-s.facebook.com:443/rtmp");
     cfg->custom_url[0] = '\0';
     cfg->width = 1920;
     cfg->height = 1080;
@@ -24,6 +25,7 @@ void bng_config_defaults(bng_config_t *cfg) {
     cfg->multistream = 0;
     cfg->enable_twitch = 1;
     cfg->enable_youtube = 0;
+    cfg->enable_facebook = 0;
     cfg->enable_custom = 0;
     cfg->display_comments = 1;
     cfg->include_mic = 0;
@@ -33,6 +35,7 @@ void bng_config_defaults(bng_config_t *cfg) {
 void bng_config_sanitize(bng_config_t *cfg) {
     if (strcmp(cfg->preset, "twitch") != 0 &&
         strcmp(cfg->preset, "youtube") != 0 &&
+        strcmp(cfg->preset, "facebook") != 0 &&
         strcmp(cfg->preset, "custom") != 0) {
         snprintf(cfg->preset, sizeof(cfg->preset), "custom");
     }
@@ -40,6 +43,8 @@ void bng_config_sanitize(bng_config_t *cfg) {
         snprintf(cfg->twitch_url, sizeof(cfg->twitch_url), "rtmp://live.twitch.tv/app");
     if (!cfg->youtube_url[0])
         snprintf(cfg->youtube_url, sizeof(cfg->youtube_url), "rtmps://a.rtmps.youtube.com/live2");
+    if (!cfg->facebook_url[0])
+        snprintf(cfg->facebook_url, sizeof(cfg->facebook_url), "rtmps://live-api-s.facebook.com:443/rtmp");
 
     if (cfg->height >= 2160)      { cfg->width = 3840; cfg->height = 2160; }
     else if (cfg->height >= 1440) { cfg->width = 2560; cfg->height = 1440; }
@@ -57,6 +62,7 @@ void bng_config_sanitize(bng_config_t *cfg) {
     cfg->multistream = cfg->multistream ? 1u : 0u;
     cfg->enable_twitch = cfg->enable_twitch ? 1u : 0u;
     cfg->enable_youtube = cfg->enable_youtube ? 1u : 0u;
+    cfg->enable_facebook = cfg->enable_facebook ? 1u : 0u;
     if (cfg->custom_count > BNG_MAX_CUSTOM_DESTS) cfg->custom_count = BNG_MAX_CUSTOM_DESTS;
     uint32_t any_cu = 0;
     for (uint32_t i = 0; i < cfg->custom_count; i++) {
@@ -89,7 +95,7 @@ void bng_config_sanitize(bng_config_t *cfg) {
 }
 
 void bng_config_recalc_multistream(bng_config_t *cfg) {
-    uint32_t cnt = (cfg->enable_twitch ? 1u : 0u) + (cfg->enable_youtube ? 1u : 0u);
+    uint32_t cnt = (cfg->enable_twitch ? 1u : 0u) + (cfg->enable_youtube ? 1u : 0u) + (cfg->enable_facebook ? 1u : 0u);
     uint32_t any_cu = 0;
     for (uint32_t i = 0; i < cfg->custom_count && i < BNG_MAX_CUSTOM_DESTS; i++) {
         if (cfg->custom_dests[i].enabled) { cnt++; any_cu = 1; }
@@ -97,15 +103,17 @@ void bng_config_recalc_multistream(bng_config_t *cfg) {
     cfg->enable_custom = any_cu;
     cfg->multistream = (cnt > 1u) ? 1u : 0u;
     if (cnt == 1u) {
-        if (cfg->enable_twitch)       snprintf(cfg->preset, sizeof(cfg->preset), "twitch");
-        else if (cfg->enable_youtube) snprintf(cfg->preset, sizeof(cfg->preset), "youtube");
-        else                          snprintf(cfg->preset, sizeof(cfg->preset), "custom");
+        if (cfg->enable_twitch)        snprintf(cfg->preset, sizeof(cfg->preset), "twitch");
+        else if (cfg->enable_youtube)  snprintf(cfg->preset, sizeof(cfg->preset), "youtube");
+        else if (cfg->enable_facebook) snprintf(cfg->preset, sizeof(cfg->preset), "facebook");
+        else                           snprintf(cfg->preset, sizeof(cfg->preset), "custom");
     }
 }
 
 const char *bng_config_active_url(const bng_config_t *cfg) {
-    if (strcmp(cfg->preset, "twitch") == 0)  return cfg->twitch_url;
-    if (strcmp(cfg->preset, "youtube") == 0) return cfg->youtube_url;
+    if (strcmp(cfg->preset, "twitch") == 0)   return cfg->twitch_url;
+    if (strcmp(cfg->preset, "youtube") == 0)  return cfg->youtube_url;
+    if (strcmp(cfg->preset, "facebook") == 0) return cfg->facebook_url;
     for (uint32_t i = 0; i < cfg->custom_count && i < BNG_MAX_CUSTOM_DESTS; i++) {
         if (cfg->custom_dests[i].enabled && cfg->custom_dests[i].url[0])
             return cfg->custom_dests[i].url;
@@ -115,8 +123,9 @@ const char *bng_config_active_url(const bng_config_t *cfg) {
 }
 
 const char *bng_config_active_key(const bng_config_t *cfg) {
-    if (strcmp(cfg->preset, "twitch") == 0)  return cfg->keys.twitch_key;
-    if (strcmp(cfg->preset, "youtube") == 0) return cfg->keys.youtube_key;
+    if (strcmp(cfg->preset, "twitch") == 0)   return cfg->keys.twitch_key;
+    if (strcmp(cfg->preset, "youtube") == 0)  return cfg->keys.youtube_key;
+    if (strcmp(cfg->preset, "facebook") == 0) return cfg->keys.facebook_key;
     for (uint32_t i = 0; i < cfg->custom_count && i < BNG_MAX_CUSTOM_DESTS; i++) {
         if (cfg->custom_dests[i].enabled && cfg->keys.custom_keys[i][0])
             return cfg->keys.custom_keys[i];
@@ -194,6 +203,9 @@ static void register_key_redactions(const bng_vault_keys_t *k) {
     if (k->youtube_client_secret[0]) log_redact_secret(k->youtube_client_secret);
     if (k->youtube_access_token[0])  log_redact_secret(k->youtube_access_token);
     if (k->youtube_refresh_token[0]) log_redact_secret(k->youtube_refresh_token);
+    if (k->facebook_key[0])          log_redact_secret(k->facebook_key);
+    if (k->facebook_client_token[0]) log_redact_secret(k->facebook_client_token);
+    if (k->facebook_access_token[0]) log_redact_secret(k->facebook_access_token);
 }
 
 int bng_config_load(bng_config_t *cfg) {
@@ -221,6 +233,7 @@ int bng_config_load(bng_config_t *cfg) {
     json_get_str(buf, "preset", cfg->preset, sizeof(cfg->preset));
     json_get_str(buf, "twitch_url", cfg->twitch_url, sizeof(cfg->twitch_url));
     json_get_str(buf, "youtube_url", cfg->youtube_url, sizeof(cfg->youtube_url));
+    json_get_str(buf, "facebook_url", cfg->facebook_url, sizeof(cfg->facebook_url));
     json_get_str(buf, "custom_url", cfg->custom_url, sizeof(cfg->custom_url));
     json_get_u32(buf, "width", &cfg->width);
     json_get_u32(buf, "height", &cfg->height);
@@ -233,6 +246,7 @@ int bng_config_load(bng_config_t *cfg) {
     json_get_u32(buf, "multistream", &cfg->multistream);
     json_get_u32(buf, "enable_twitch", &cfg->enable_twitch);
     json_get_u32(buf, "enable_youtube", &cfg->enable_youtube);
+    json_get_u32(buf, "enable_facebook", &cfg->enable_facebook);
     json_get_u32(buf, "enable_custom", &cfg->enable_custom);
     json_get_u32(buf, "display_comments", &cfg->display_comments);
     json_get_u32(buf, "include_mic", &cfg->include_mic);
@@ -299,9 +313,10 @@ int bng_config_save(const bng_config_t *cfg) {
     }
     fprintf(fp, "{\n");
     fprintf(fp, "  \"preset\": ");      json_write_escaped(fp, cfg->preset);      fprintf(fp, ",\n");
-    fprintf(fp, "  \"twitch_url\": ");  json_write_escaped(fp, cfg->twitch_url);  fprintf(fp, ",\n");
-    fprintf(fp, "  \"youtube_url\": "); json_write_escaped(fp, cfg->youtube_url); fprintf(fp, ",\n");
-    fprintf(fp, "  \"custom_url\": ");  json_write_escaped(fp, cfg->custom_url);  fprintf(fp, ",\n");
+    fprintf(fp, "  \"twitch_url\": ");   json_write_escaped(fp, cfg->twitch_url);   fprintf(fp, ",\n");
+    fprintf(fp, "  \"youtube_url\": ");  json_write_escaped(fp, cfg->youtube_url);  fprintf(fp, ",\n");
+    fprintf(fp, "  \"facebook_url\": "); json_write_escaped(fp, cfg->facebook_url); fprintf(fp, ",\n");
+    fprintf(fp, "  \"custom_url\": ");   json_write_escaped(fp, cfg->custom_url);   fprintf(fp, ",\n");
     fprintf(fp, "  \"width\": %u,\n",          cfg->width);
     fprintf(fp, "  \"height\": %u,\n",         cfg->height);
     fprintf(fp, "  \"fps\": %u,\n",            cfg->fps);
@@ -313,6 +328,7 @@ int bng_config_save(const bng_config_t *cfg) {
     fprintf(fp, "  \"multistream\": %u,\n",     cfg->multistream);
     fprintf(fp, "  \"enable_twitch\": %u,\n",   cfg->enable_twitch);
     fprintf(fp, "  \"enable_youtube\": %u,\n",  cfg->enable_youtube);
+    fprintf(fp, "  \"enable_facebook\": %u,\n", cfg->enable_facebook);
     fprintf(fp, "  \"enable_custom\": %u,\n",   cfg->enable_custom);
     fprintf(fp, "  \"custom_count\": %u,\n",    cfg->custom_count);
     for (uint32_t i = 0; i < cfg->custom_count && i < BNG_MAX_CUSTOM_DESTS; i++) {

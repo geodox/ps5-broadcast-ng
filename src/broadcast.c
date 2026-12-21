@@ -1,5 +1,6 @@
 #include "broadcast.h"
 #include "chat_client.h"
+#include "facebook_api.h"
 #include "rtmp_pub.h"
 #include "stream_avcap.h"
 #include "stream_log.h"
@@ -17,7 +18,7 @@
 #define TARGET_Q_SLOTS 96
 
 static const char *TARGET_IDS[BNG_MAX_TARGETS] = {
-    "twitch", "youtube", "custom0", "custom1", "custom2", "custom3"
+    "twitch", "youtube", "facebook", "custom0", "custom1", "custom2", "custom3"
 };
 
 typedef struct pkt_item {
@@ -362,7 +363,7 @@ static void *viewer_poll_thread(void *arg) {
     for (int i = 0; i < 80 && !atomic_load(&g_stop_req) && !atomic_load(session_stop); i++)
         usleep(100000);
     int tick = 0;
-    int last_tw = 0, last_yt = 0;
+    int last_tw = 0, last_yt = 0, last_fb = 0;
     while (!atomic_load(&g_stop_req) && !atomic_load(session_stop)) {
         int total = 0, any = 0;
         if (g_targets[0].active) {
@@ -379,6 +380,15 @@ static void *viewer_poll_thread(void *arg) {
             }
             total += last_yt;
         }
+        if (g_targets[2].active) {
+            if ((tick % 4) == 0) {
+                int vc = facebook_api_fetch_viewers();
+                if (vc >= 0) { last_fb = vc; any = 1; }
+            } else if (last_fb > 0) {
+                any = 1;
+            }
+            total += last_fb;
+        }
         if (any) atomic_store(&g_viewer_count, total);
         tick++;
         for (int i = 0; i < 150 && !atomic_load(&g_stop_req) && !atomic_load(session_stop); i++)
@@ -392,39 +402,44 @@ static int prepare_targets(const bng_config_t *cfg, uint32_t acodec) {
     int count = 0;
     const char *urls[BNG_MAX_TARGETS]  = {0};
     const char *keys[BNG_MAX_TARGETS]  = {0};
-    const char *names[BNG_MAX_TARGETS] = { "Twitch", "YouTube", "Custom RTMP", "Custom RTMP 2", "Custom RTMP 3", "Custom RTMP 4" };
+    const char *names[BNG_MAX_TARGETS] = { "Twitch", "YouTube", "Facebook Live", "Custom RTMP", "Custom RTMP 2", "Custom RTMP 3", "Custom RTMP 4" };
     int want[BNG_MAX_TARGETS] = {0};
 
     urls[0] = cfg->twitch_url;
     keys[0] = cfg->keys.twitch_key;
     urls[1] = cfg->youtube_url;
     keys[1] = cfg->keys.youtube_key;
+    urls[2] = cfg->facebook_url;
+    keys[2] = cfg->keys.facebook_key;
     for (uint32_t ci = 0; ci < cfg->custom_count && ci < BNG_MAX_CUSTOM_DESTS; ci++) {
-        urls[2 + ci] = cfg->custom_dests[ci].url;
-        keys[2 + ci] = cfg->keys.custom_keys[ci];
-        if (cfg->custom_dests[ci].name[0]) names[2 + ci] = cfg->custom_dests[ci].name;
+        urls[3 + ci] = cfg->custom_dests[ci].url;
+        keys[3 + ci] = cfg->keys.custom_keys[ci];
+        if (cfg->custom_dests[ci].name[0]) names[3 + ci] = cfg->custom_dests[ci].name;
     }
 
     if (cfg->multistream) {
-        want[0] = cfg->enable_twitch  && urls[0][0] && keys[0][0];
-        want[1] = cfg->enable_youtube && urls[1][0] && keys[1][0];
+        want[0] = cfg->enable_twitch   && urls[0][0] && keys[0][0];
+        want[1] = cfg->enable_youtube  && urls[1][0] && keys[1][0];
+        want[2] = cfg->enable_facebook && urls[2][0] && keys[2][0];
         for (uint32_t ci = 0; ci < cfg->custom_count && ci < BNG_MAX_CUSTOM_DESTS; ci++) {
-            want[2 + ci] = cfg->custom_dests[ci].enabled && urls[2 + ci][0] && keys[2 + ci][0];
+            want[3 + ci] = cfg->custom_dests[ci].enabled && urls[3 + ci][0] && keys[3 + ci][0];
         }
     } else if (strcmp(cfg->preset, "twitch") == 0) {
         want[0] = urls[0][0] && keys[0][0];
     } else if (strcmp(cfg->preset, "youtube") == 0) {
         want[1] = urls[1][0] && keys[1][0];
+    } else if (strcmp(cfg->preset, "facebook") == 0) {
+        want[2] = urls[2][0] && keys[2][0];
     } else {
         int any_en = 0;
         for (uint32_t ci = 0; ci < cfg->custom_count && ci < BNG_MAX_CUSTOM_DESTS; ci++) {
-            if (cfg->custom_dests[ci].enabled && urls[2 + ci][0] && keys[2 + ci][0]) {
-                want[2 + ci] = 1;
+            if (cfg->custom_dests[ci].enabled && urls[3 + ci][0] && keys[3 + ci][0]) {
+                want[3 + ci] = 1;
                 any_en = 1;
             }
         }
-        if (!any_en && cfg->custom_count > 0 && urls[2][0] && keys[2][0]) {
-            want[2] = 1;
+        if (!any_en && cfg->custom_count > 0 && urls[3][0] && keys[3][0]) {
+            want[3] = 1;
         }
     }
 
@@ -601,7 +616,7 @@ static void *broadcast_worker(void *arg) {
             if (!notified_live) {
                 notified_live = 1;
                 chat_client_clear();
-                chat_client_start(g_targets[0].active, g_targets[1].active);
+                chat_client_start(g_targets[0].active, g_targets[1].active, g_targets[2].active);
                 if (ntargets > 1)
                     dng_notify("Multistream LIVE (%d targets, %up%u)", ntargets, cfg.height, cfg.fps);
                 else
@@ -701,6 +716,7 @@ int broadcast_init(void) {
 void broadcast_shutdown(void) {
     twitch_helix_cancel_auth();
     youtube_api_cancel_auth();
+    facebook_api_cancel_auth();
     chat_client_stop();
     broadcast_stop();
 }
@@ -725,15 +741,16 @@ void broadcast_get_status(bng_status_t *out) {
     out->audio_active = atomic_load(&g_audio_active);
     out->viewer_count = atomic_load(&g_viewer_count);
 
-    uint32_t tcnt = 2u + out->cfg.custom_count;
+    uint32_t tcnt = 3u + out->cfg.custom_count;
     if (tcnt > BNG_MAX_TARGETS) tcnt = BNG_MAX_TARGETS;
     out->target_count = tcnt;
     for (uint32_t i = 0; i < tcnt; i++) {
         out->targets[i].id = TARGET_IDS[i];
         if (i == 0)      snprintf(out->targets[i].name, sizeof(out->targets[i].name), "Twitch");
         else if (i == 1) snprintf(out->targets[i].name, sizeof(out->targets[i].name), "YouTube");
+        else if (i == 2) snprintf(out->targets[i].name, sizeof(out->targets[i].name), "Facebook Live");
         else             snprintf(out->targets[i].name, sizeof(out->targets[i].name), "%s",
-                                  out->cfg.custom_dests[i - 2].name[0] ? out->cfg.custom_dests[i - 2].name : "Custom RTMP");
+                                  out->cfg.custom_dests[i - 3].name[0] ? out->cfg.custom_dests[i - 3].name : "Custom RTMP");
         out->targets[i].state      = (bng_state_t)atomic_load(&g_targets[i].state);
         out->targets[i].bytes_sent = atomic_load(&g_targets[i].bytes_sent);
         out->targets[i].dropped    = atomic_load(&g_targets[i].dropped);
@@ -781,6 +798,20 @@ int broadcast_update_config(const bng_config_t *new_cfg, int preserve_empty_key)
             snprintf(g_cfg.keys.youtube_channel_name, sizeof(g_cfg.keys.youtube_channel_name), "%s", old_keys.youtube_channel_name);
         if (!g_cfg.keys.youtube_broadcast_id[0])
             snprintf(g_cfg.keys.youtube_broadcast_id, sizeof(g_cfg.keys.youtube_broadcast_id), "%s", old_keys.youtube_broadcast_id);
+        if (!g_cfg.keys.facebook_key[0])
+            snprintf(g_cfg.keys.facebook_key, sizeof(g_cfg.keys.facebook_key), "%s", old_keys.facebook_key);
+        if (!g_cfg.keys.facebook_app_id[0])
+            snprintf(g_cfg.keys.facebook_app_id, sizeof(g_cfg.keys.facebook_app_id), "%s", old_keys.facebook_app_id);
+        if (!g_cfg.keys.facebook_client_token[0])
+            snprintf(g_cfg.keys.facebook_client_token, sizeof(g_cfg.keys.facebook_client_token), "%s", old_keys.facebook_client_token);
+        if (!g_cfg.keys.facebook_access_token[0])
+            snprintf(g_cfg.keys.facebook_access_token, sizeof(g_cfg.keys.facebook_access_token), "%s", old_keys.facebook_access_token);
+        if (!g_cfg.keys.facebook_target_id[0])
+            snprintf(g_cfg.keys.facebook_target_id, sizeof(g_cfg.keys.facebook_target_id), "%s", old_keys.facebook_target_id);
+        if (!g_cfg.keys.facebook_page_name[0])
+            snprintf(g_cfg.keys.facebook_page_name, sizeof(g_cfg.keys.facebook_page_name), "%s", old_keys.facebook_page_name);
+        if (!g_cfg.keys.facebook_video_id[0])
+            snprintf(g_cfg.keys.facebook_video_id, sizeof(g_cfg.keys.facebook_video_id), "%s", old_keys.facebook_video_id);
     }
     vault_zero(&old_keys);
     bng_config_sanitize(&g_cfg);
@@ -810,10 +841,25 @@ int broadcast_start(char *err_out, size_t err_cap) {
         pthread_mutex_lock(&g_mtx);
     }
 
+    /* If Facebook is selected & OAuth-linked, create a LIVE_NOW live_video to get fresh RTMPS key */
+    if (!g_cfg.multistream && strcmp(g_cfg.preset, "custom") == 0 &&
+        g_cfg.enable_facebook && !g_cfg.enable_custom) {
+        snprintf(g_cfg.preset, sizeof(g_cfg.preset), "facebook");
+    }
+    int want_fb_prep = ((g_cfg.multistream && g_cfg.enable_facebook) ||
+                        (!g_cfg.multistream && strcmp(g_cfg.preset, "facebook") == 0)) &&
+                       g_cfg.keys.facebook_access_token[0];
+    if (want_fb_prep) {
+        pthread_mutex_unlock(&g_mtx);
+        facebook_api_prepare_live(NULL, NULL, NULL);
+        pthread_mutex_lock(&g_mtx);
+    }
+
     int ready_targets = 0;
     if (g_cfg.multistream) {
-        if (g_cfg.enable_twitch  && g_cfg.twitch_url[0]  && g_cfg.keys.twitch_key[0])  ready_targets++;
-        if (g_cfg.enable_youtube && g_cfg.youtube_url[0] && g_cfg.keys.youtube_key[0]) ready_targets++;
+        if (g_cfg.enable_twitch   && g_cfg.twitch_url[0]   && g_cfg.keys.twitch_key[0])   ready_targets++;
+        if (g_cfg.enable_youtube  && g_cfg.youtube_url[0]  && g_cfg.keys.youtube_key[0])  ready_targets++;
+        if (g_cfg.enable_facebook && g_cfg.facebook_url[0] && g_cfg.keys.facebook_key[0]) ready_targets++;
         for (uint32_t ci = 0; ci < g_cfg.custom_count && ci < BNG_MAX_CUSTOM_DESTS; ci++) {
             if (g_cfg.custom_dests[ci].enabled && g_cfg.custom_dests[ci].url[0] && g_cfg.keys.custom_keys[ci][0])
                 ready_targets++;

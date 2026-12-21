@@ -1,6 +1,7 @@
 #include "web_ui.h"
 #include "broadcast.h"
 #include "chat_client.h"
+#include "facebook_api.h"
 #include "stream_log.h"
 #include "twitch_helix.h"
 #include "youtube_api.h"
@@ -33,7 +34,7 @@ static const char INDEX_HTML[] =
 "<title>Broadcast NG</title><style>"
 ":root{"
 "--bg:#111214;--surface:#1b1c1f;--raised:#232428;--line:#2e3035;--text:#f2f3f5;--muted:#a3a7ae;--faint:#6d7079;"
-"--accent:#5865f2;--accent-hi:#6d78f5;--on-accent:#fff;--live:#f23f43;--ok:#23a55a;--warn:#f0b232;--tw:#9146ff;--yt:#ff3b30;"
+"--accent:#5865f2;--accent-hi:#6d78f5;--on-accent:#fff;--live:#f23f43;--ok:#23a55a;--warn:#f0b232;--tw:#9146ff;--yt:#ff3b30;--fb:#1877f2;"
 "--shadow:0 1px 0 rgba(255,255,255,.03) inset,0 10px 30px rgba(0,0,0,.35)}"
 "*{box-sizing:border-box}html{-webkit-text-size-adjust:100%}"
 "body{margin:0;background:var(--bg);color:var(--text);font:15px/1.45 -apple-system,BlinkMacSystemFont,'Segoe UI',Roboto,'Helvetica Neue',Arial,sans-serif;-webkit-font-smoothing:antialiased}"
@@ -111,6 +112,7 @@ static const char INDEX_HTML[] =
 ".chat-tag{display:inline-block;font-size:10px;font-weight:700;text-transform:uppercase;padding:1px 6px;border-radius:4px;margin-right:6px;vertical-align:1px}"
 ".chat-tag.twitch{background:color-mix(in srgb,var(--tw) 28%,transparent);color:#c49bff}"
 ".chat-tag.youtube{background:color-mix(in srgb,var(--yt) 25%,transparent);color:#ff8a80}"
+".chat-tag.facebook{background:color-mix(in srgb,var(--fb) 28%,transparent);color:#70b0ff}"
 ".hidden{display:none!important}"
 "</style></head><body><div class='wrap'>"
 
@@ -218,6 +220,25 @@ static const char INDEX_HTML[] =
 "<button class='btn btn-quiet btn-sm' onclick='clearKey(\"youtube\")'>Clear</button>"
 "</div></div></div>"
 
+"<div class='dest-row'><div class='dest-top'>"
+"<div class='dest-l'><span class='sdot' style='background:var(--fb)'></span>"
+"<div style='min-width:0'><div class='dest-name'>Facebook Live</div><div class='dest-sub' id='fb_sub'>Not linked</div></div></div>"
+"<div class='dest-r'>"
+"<button class='btn btn-primary btn-sm' id='fb_link' onclick='fbAuth()'>Link</button>"
+"<button class='btn btn-quiet btn-sm hidden' id='fb_unlink' onclick='fbUnlink()'>Unlink</button>"
+"<button class='btn btn-quiet btn-sm' onclick='tog(\"fb_drawer\")'>Key</button>"
+"<label class='switch'><input type='checkbox' id='en_fb' onchange='saveCfg()'><i></i></label>"
+"</div></div>"
+"<div class='codebox' id='fb_code'></div>"
+"<div class='drawer' id='fb_drawer'>"
+"<div class='row' style='margin-bottom:8px'><input id='fb_key' type='password' placeholder='Live Producer persistent stream key'>"
+"<button class='btn btn-primary btn-sm' onclick='saveKey(\"facebook\",\"fb_key\")'>Save</button>"
+"<button class='btn btn-quiet btn-sm' onclick='clearKey(\"facebook\")'>Clear</button></div>"
+"<div id='fbAppBox' class='row'><input id='fb_app_id' type='text' placeholder='Meta App ID (optional)'>"
+"<input id='fb_ctok' type='password' placeholder='Client Token'>"
+"<button class='btn btn-quiet btn-sm' onclick='fbAuth()'>Device Login</button></div>"
+"</div></div>"
+
 "<div id='cuList'></div>"
 "<div class='dest-row' id='cuAddWrap'><div class='dest-top'>"
 "<div class='dest-l'><span class='sdot' style='background:var(--accent);opacity:.6'></span>"
@@ -232,12 +253,14 @@ static const char INDEX_HTML[] =
 "</div></div></div>"
 
 "<div class='meta-box hidden' id='metaBox'>"
-"<label class='lbl' for='stream_title'>Stream title</label>"
+"<label class='lbl' for='stream_title'>Stream title &amp; description</label>"
 "<div class='row'>"
 "<input id='stream_title' type='text' placeholder='Enter stream title…'>"
-"<select id='yt_priv' class='hidden' style='width:124px;flex:none'><option value='public'>Public</option><option value='unlisted'>Unlisted</option><option value='private'>Private</option></select>"
+"<select id='yt_priv' class='hidden' style='width:146px;flex:none'><option value='public'>Public</option><option value='unlisted'>Unlisted / Friends</option><option value='private'>Private / Only Me</option></select>"
 "<button class='btn btn-primary' onclick='updateTitle()'>Update</button>"
-"</div><div id='titleMsg' style='font-size:12.5px;margin-top:6px'></div>"
+"</div>"
+"<input id='stream_desc' class='hidden' type='text' placeholder='Stream description (YouTube / Facebook)…' style='margin-top:8px'>"
+"<div id='titleMsg' style='font-size:12.5px;margin-top:6px'></div>"
 "</div>"
 "</section>"
 
@@ -283,8 +306,9 @@ static const char INDEX_HTML[] =
 "const activeNames=[];"
 "const twOn=cfgLoaded?$('en_tw').checked:(d.multistream?!!d.enable_twitch:(d.preset==='twitch'));"
 "const ytOn=cfgLoaded?$('en_yt').checked:(d.multistream?!!d.enable_youtube:(d.preset==='youtube'));"
+"const fbOn=cfgLoaded?$('en_fb').checked:(d.multistream?!!d.enable_facebook:(d.preset==='facebook'));"
 "const cdests=d.custom_dests||[];"
-"if(twOn)activeNames.push('Twitch');if(ytOn)activeNames.push('YouTube');"
+"if(twOn)activeNames.push('Twitch');if(ytOn)activeNames.push('YouTube');if(fbOn)activeNames.push('Facebook');"
 "cdests.forEach(c=>{if(c.enabled)activeNames.push(c.name||'Custom RTMP');});"
 "if(d.state==='LIVE'){sw.className='state s-live';st.textContent='Live';ss.textContent=(activeNames.join(' + ')||'Streaming')+' · '+d.width+'x'+d.height+' @ '+d.fps+' fps';hp.textContent='Live';}"
 "else if(d.state==='CONNECTING'||d.state==='RECONNECTING'){sw.className='state s-conn';st.textContent=d.state==='CONNECTING'?'Connecting…':'Reconnecting…';ss.textContent=activeNames.join(' + ')||'Ingest';hp.textContent='Connecting';}"
@@ -293,7 +317,7 @@ static const char INDEX_HTML[] =
 "$('liveStats').classList.toggle('hidden',!active);"
 "$('chatCard').classList.toggle('hidden',!active);"
 "$('st_up').textContent=fmtTime(d.uptime_sec);$('st_fps').textContent=String(d.cur_fps);$('st_kbps').textContent=String(d.cur_kbps);$('st_vc').textContent=String(d.viewer_count||0);"
-"const ta=d.twitch_auth||{},ya=d.youtube_auth||{};const twL=(ta.state==='linked'),ytL=(ya.state==='linked');"
+"const ta=d.twitch_auth||{},ya=d.youtube_auth||{},fa=d.facebook_auth||{};const twL=(ta.state==='linked'),ytL=(ya.state==='linked'),fbL=(fa.state==='linked');"
 "const tb=$('tgtBar');if(d.targets){const vis=d.targets.filter(t=>t.state!=='OFFLINE'||t.error);"
 "tb.innerHTML=vis.map(t=>{"
 "const txt=t.name+' · '+t.state+(t.state==='LIVE'?' ('+(t.bytes_sent/1048576).toFixed(1)+' MB)':(t.error?' ('+t.error+')':''));"
@@ -310,10 +334,13 @@ static const char INDEX_HTML[] =
 "const ys=$('yt_sub');ys.textContent=ytL?((ya.channel||'YouTube')+(d.has_youtube_key?' · Ready':' · Live unlock pending')):(d.has_youtube_key?'Stream key saved':'Not linked');"
 "ys.className='dest-sub'+(ytL||d.has_youtube_key?' ok':'');"
 "$('yt_link').classList.toggle('hidden',ytL);$('yt_unlink').classList.toggle('hidden',!ytL);$('yt_refkey').classList.toggle('hidden',!(ytL&&!d.has_youtube_key));setCodeBox('yt_code',ya);"
+"const fs=$('fb_sub');fs.textContent=fbL?((fa.page_name||'Facebook Live')+' · Ready'):(d.has_facebook_key?'Stream key saved':'Not linked');"
+"fs.className='dest-sub'+(fbL||d.has_facebook_key?' ok':'');"
+"$('fb_link').classList.toggle('hidden',fbL);$('fb_unlink').classList.toggle('hidden',!fbL);$('fbAppBox').classList.toggle('hidden',!!fa.has_default_app);setCodeBox('fb_code',fa);"
 "renderCustomList(cdests);"
 "$('cuAddWrap').classList.toggle('hidden',cdests.length>=4);"
-"$('metaBox').classList.toggle('hidden',!(twL||ytL));$('yt_priv').classList.toggle('hidden',!ytL);"
-"if(!cfgLoaded){cfgLoaded=true;$('en_tw').checked=twOn;$('en_yt').checked=ytOn;"
+"$('metaBox').classList.toggle('hidden',!(twL||ytL||fbL));$('yt_priv').classList.toggle('hidden',!(ytL||fbL));$('stream_desc').classList.toggle('hidden',!(ytL||fbL));"
+"if(!cfgLoaded){cfgLoaded=true;$('en_tw').checked=twOn;$('en_yt').checked=ytOn;$('en_fb').checked=fbOn;"
 "$('height').value=String(d.height);$('fps').value=String(d.fps);"
 "$('video_kbps').value=d.video_kbps;$('audio_kbps').value=d.audio_kbps;$('audio_codec').value=String(d.audio_codec||0);"
 "$('full_screen').checked=!!d.full_screen;$('include_mic').checked=!!d.include_mic;$('display_comments').checked=!!d.display_comments;$('overlay_pos').value=d.overlay_pos||'bottomRight';$('auto_reconnect').checked=!!d.auto_reconnect;}}catch(e){}}"
@@ -338,11 +365,11 @@ static const char INDEX_HTML[] =
 "'<button class=\"btn btn-quiet btn-sm\" onclick=\"delCustom('+i+')\">Delete</button>'+"
 "'</div></div></div>';"
 "}).join('');}"
-"function buildCfg(extra){const tw=$('en_tw').checked?1:0,yt=$('en_yt').checked?1:0;"
+"function buildCfg(extra){const tw=$('en_tw').checked?1:0,yt=$('en_yt').checked?1:0,fb=$('en_fb').checked?1:0;"
 "const cdests=(lastData&&lastData.custom_dests)||[];"
 "const cuCnt=cdests.filter(c=>c.enabled).length;const cu=cuCnt>0?1:0;"
-"const multi=(tw+yt+cuCnt)>1?1:0;const preset=tw?'twitch':(yt?'youtube':'custom');"
-"return Object.assign({preset:preset,multistream:multi,enable_twitch:tw,enable_youtube:yt,enable_custom:cu,"
+"const multi=(tw+yt+fb+cuCnt)>1?1:0;const preset=tw?'twitch':(yt?'youtube':(fb?'facebook':'custom'));"
+"return Object.assign({preset:preset,multistream:multi,enable_twitch:tw,enable_youtube:yt,enable_facebook:fb,enable_custom:cu,"
 "height:Number($('height').value),fps:Number($('fps').value),video_kbps:Number($('video_kbps').value),"
 "audio_kbps:Number($('audio_kbps').value),audio_codec:Number($('audio_codec').value),"
 "full_screen:$('full_screen').checked?1:0,include_mic:$('include_mic').checked?1:0,"
@@ -370,6 +397,10 @@ static const char INDEX_HTML[] =
 "async function ytAuth(){const r=await fetch('/api/youtube/auth',{method:'POST',headers:{'Content-Type':'application/json'},body:'{}'});"
 "const j=await r.json();if(!r.ok){const cb=$('yt_code');cb.style.display='block';cb.textContent='Error: '+(j.error||'failed');return;}poll();}"
 "async function ytUnlink(){await fetch('/api/youtube/unlink',{method:'POST'});poll();}"
+"async function fbAuth(){const aid=$('fb_app_id').value.trim(),ct=$('fb_ctok').value.trim();"
+"const r=await fetch('/api/facebook/auth',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({app_id:aid,client_token:ct})});"
+"const j=await r.json();if(!r.ok){const cb=$('fb_code');cb.style.display='block';cb.textContent='Error: '+(j.error||'failed');if((j.error||'').indexOf('App ID')>=0)$('fb_drawer').style.display='block';return;}poll();}"
+"async function fbUnlink(){await fetch('/api/facebook/unlink',{method:'POST'});poll();}"
 "async function ytRefreshKey(){const b=$('yt_refkey');b.disabled=true;b.textContent='Fetching…';"
 "const r=await fetch('/api/youtube/refresh_key',{method:'POST'});const j=await r.json();"
 "b.disabled=false;b.textContent='Fetch Key';"
@@ -379,20 +410,22 @@ static const char INDEX_HTML[] =
 "const base=(curVer||'').split(' ')[0];if(tag&&base&&tag!==base){"
 "$('updText').textContent='Update available: v'+tag;"
 "if(j.html_url)$('updLink').href=j.html_url;$('updBanner').classList.remove('hidden');}}catch(e){}}"
-"async function updateTitle(){const t=$('stream_title').value.trim();if(!t)return;"
-"const ta=(lastData&&lastData.twitch_auth)||{},ya=(lastData&&lastData.youtube_auth)||{};const msgs=[];let okAll=true;"
-"if(ta.state==='linked'){const r=await fetch('/api/title',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({provider:'twitch',title:t})});"
-"const j=await r.json();if(r.ok)msgs.push('Twitch');else{okAll=false;msgs.push('Twitch: '+(j.error||'err'));}}"
-"if(ya.state==='linked'){const pr=$('yt_priv').value;const r=await fetch('/api/youtube/meta',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({title:t,privacy:pr})});"
-"const j=await r.json();if(r.ok)msgs.push('YouTube');else{okAll=false;msgs.push('YouTube: '+(j.error||'err'));}}"
-"const m=$('titleMsg');m.textContent=okAll?('Updated: '+msgs.join(' + ')):msgs.join(' | ');m.style.color=okAll?'var(--ok)':'var(--live)';}"
+"async function updateTitle(){const t=$('stream_title').value.trim(),d=$('stream_desc').value.trim(),pr=$('yt_priv').value;if(!t&&!d)return;"
+"const ta=(lastData&&lastData.twitch_auth)||{},ya=(lastData&&lastData.youtube_auth)||{},fa=(lastData&&lastData.facebook_auth)||{};const msgs=[];let okAll=true;"
+"if(ta.state==='linked'&&t){const r=await fetch('/api/title',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({provider:'twitch',title:t})});"
+"const j=await r.json();if(r.ok)msgs.push('✓ Twitch');else{okAll=false;msgs.push('✗ Twitch: '+(j.error||'err'));}}"
+"if(ya.state==='linked'){const r=await fetch('/api/youtube/meta',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({title:t,description:d,privacy:pr})});"
+"const j=await r.json();if(r.ok)msgs.push('✓ YouTube');else{okAll=false;msgs.push('✗ YouTube: '+(j.error||'err'));}}"
+"if(fa.state==='linked'){const r=await fetch('/api/facebook/meta',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({title:t,description:d,privacy:pr})});"
+"const j=await r.json();if(r.ok)msgs.push('✓ Facebook');else{okAll=false;msgs.push('✗ Facebook: '+(j.error||'err'));}}"
+"const m=$('titleMsg');m.textContent=msgs.join('  ·  ');m.style.color=okAll?'var(--ok)':'var(--warn)';}"
 "async function refreshLogs(){try{const r=await fetch('/api/logs');$('logs').textContent=await r.text();}catch(e){}}"
 "let lastChatId=0;"
 "function escH(s){return String(s).replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;');}"
 "async function pollChat(){if(curState!=='LIVE')return;try{const r=await fetch('/api/chat');if(!r.ok)return;"
 "const arr=await r.json();const el=$('chatList');$('chatCnt').textContent=arr.length?(arr.length+' messages'):'';"
 "if(!arr.length)return;const topId=arr[arr.length-1].id;if(topId===lastChatId)return;lastChatId=topId;"
-"el.innerHTML=arr.map(m=>'<div class=\"chat-msg\"><span class=\"chat-tag '+escH(m.p)+'\">'+(m.p==='youtube'?'YT':'TW')+'</span><b>'+escH(m.a)+'</b>: '+escH(m.t)+'</div>').join('');"
+"el.innerHTML=arr.map(m=>'<div class=\"chat-msg\"><span class=\"chat-tag '+escH(m.p)+'\">'+(m.p==='youtube'?'YT':(m.p==='facebook'?'FB':'TW'))+'</span><b>'+escH(m.a)+'</b>: '+escH(m.t)+'</div>').join('');"
 "el.scrollTop=el.scrollHeight;}catch(e){}}"
 "let updChecked=false;"
 "poll().then(()=>{if(lastData&&!updChecked){updChecked=true;checkUpdate(lastData.version);}});setInterval(poll,1500);setInterval(pollChat,2000);setInterval(()=>{if($('logDet').open)refreshLogs();},5000);"
@@ -514,16 +547,18 @@ static void handle_client(int fd) {
     } else if (strcmp(method, "GET") == 0 && strcmp(path, "/api/status") == 0) {
         bng_status_t st;
         broadcast_get_status(&st);
-        char e_url[1024], e_tw[512], e_yt[512], e_cu[1024], e_err[384], e_pre[64];
+        char e_url[1024], e_tw[512], e_yt[512], e_fb[512], e_cu[1024], e_err[384], e_pre[64];
         json_escape_str(bng_config_active_url(&st.cfg), e_url, sizeof(e_url));
         json_escape_str(st.cfg.twitch_url, e_tw, sizeof(e_tw));
         json_escape_str(st.cfg.youtube_url, e_yt, sizeof(e_yt));
+        json_escape_str(st.cfg.facebook_url, e_fb, sizeof(e_fb));
         json_escape_str(st.cfg.custom_url, e_cu, sizeof(e_cu));
         json_escape_str(st.last_error, e_err, sizeof(e_err));
         json_escape_str(st.cfg.preset, e_pre, sizeof(e_pre));
 
         int h_tw = st.cfg.keys.twitch_key[0] ? 1 : 0;
         int h_yt = st.cfg.keys.youtube_key[0] ? 1 : 0;
+        int h_fb = st.cfg.keys.facebook_key[0] ? 1 : 0;
         int h_cu = st.cfg.keys.custom_key[0] ? 1 : 0;
         int h_ck[BNG_MAX_CUSTOM_DESTS] = {0};
         for (uint32_t ci = 0; ci < st.cfg.custom_count && ci < BNG_MAX_CUSTOM_DESTS; ci++) {
@@ -551,6 +586,15 @@ static void handle_client(int fd) {
         json_escape_str(ya.channel, e_ych, sizeof(e_ych));
         json_escape_str(ya.error, e_yerr, sizeof(e_yerr));
         int yt_has_def = (sizeof(BNG_DEFAULT_YT_CLIENT_ID) > 1 && sizeof(BNG_DEFAULT_YT_CLIENT_SECRET) > 1) ? 1 : 0;
+
+        facebook_auth_state_t fa;
+        facebook_api_get_auth_state(&fa);
+        char e_fcode[64], e_furi[512], e_fpg[256], e_ferr[320];
+        json_escape_str(fa.user_code, e_fcode, sizeof(e_fcode));
+        json_escape_str(fa.verification_uri, e_furi, sizeof(e_furi));
+        json_escape_str(fa.page_name, e_fpg, sizeof(e_fpg));
+        json_escape_str(fa.error, e_ferr, sizeof(e_ferr));
+        int fb_has_def = (sizeof(BNG_DEFAULT_FB_APP_ID) > 1 && sizeof(BNG_DEFAULT_FB_CLIENT_TOKEN) > 1) ? 1 : 0;
 
         char ip[64] = "ps5";
         {
@@ -605,17 +649,19 @@ static void handle_client(int fd) {
             "\"video_frames\":%llu,\"audio_frames\":%llu,\"bytes_sent\":%llu,"
             "\"cur_fps\":%u,\"cur_kbps\":%u,\"audio_active\":%d,\"viewer_count\":%d,"
             "\"last_error\":\"%s\",\"has_stream_key\":%d,"
-            "\"has_twitch_key\":%d,\"has_youtube_key\":%d,\"has_custom_key\":%d,"
+            "\"has_twitch_key\":%d,\"has_youtube_key\":%d,\"has_facebook_key\":%d,\"has_custom_key\":%d,"
             "\"preset\":\"%s\",\"rtmp_url\":\"%s\","
-            "\"twitch_url\":\"%s\",\"youtube_url\":\"%s\",\"custom_url\":\"%s\","
+            "\"twitch_url\":\"%s\",\"youtube_url\":\"%s\",\"facebook_url\":\"%s\",\"custom_url\":\"%s\","
             "\"width\":%u,\"height\":%u,\"fps\":%u,\"video_kbps\":%u,\"audio_kbps\":%u,\"audio_codec\":%u,"
             "\"full_screen\":%u,\"auto_reconnect\":%u,\"display_comments\":%u,\"include_mic\":%u,\"overlay_pos\":\"%s\","
-            "\"multistream\":%u,\"enable_twitch\":%u,\"enable_youtube\":%u,\"enable_custom\":%u,"
+            "\"multistream\":%u,\"enable_twitch\":%u,\"enable_youtube\":%u,\"enable_facebook\":%u,\"enable_custom\":%u,"
             "\"custom_dests\":%s,"
             "\"twitch_auth\":{\"state\":\"%s\",\"user_code\":\"%s\",\"verification_uri\":\"%s\","
             "\"login\":\"%s\",\"error\":\"%s\",\"client_id\":\"%s\"},"
             "\"youtube_auth\":{\"state\":\"%s\",\"user_code\":\"%s\",\"verification_uri\":\"%s\","
             "\"channel\":\"%s\",\"broadcast_id\":\"%s\",\"error\":\"%s\",\"has_default_client\":%d},"
+            "\"facebook_auth\":{\"state\":\"%s\",\"user_code\":\"%s\",\"verification_uri\":\"%s\","
+            "\"page_name\":\"%s\",\"error\":\"%s\",\"has_default_app\":%d},"
             "\"targets\":%s}",
             BNG_VERSION_FULL, ip, bng_state_name(st.state),
             (unsigned long long)st.uptime_sec,
@@ -623,15 +669,16 @@ static void handle_client(int fd) {
             (unsigned long long)st.audio_frames,
             (unsigned long long)st.bytes_sent,
             st.cur_fps, st.cur_kbps, st.audio_active, st.viewer_count,
-            e_err, h_act, h_tw, h_yt, h_cu,
-            e_pre, e_url, e_tw, e_yt, e_cu,
+            e_err, h_act, h_tw, h_yt, h_fb, h_cu,
+            e_pre, e_url, e_tw, e_yt, e_fb, e_cu,
             st.cfg.width, st.cfg.height,
             st.cfg.fps, st.cfg.video_kbps, st.cfg.audio_kbps, st.cfg.audio_codec,
             st.cfg.full_screen, st.cfg.auto_reconnect, st.cfg.display_comments, st.cfg.include_mic, st.cfg.overlay_pos,
-            st.cfg.multistream, st.cfg.enable_twitch, st.cfg.enable_youtube, st.cfg.enable_custom,
+            st.cfg.multistream, st.cfg.enable_twitch, st.cfg.enable_youtube, st.cfg.enable_facebook, st.cfg.enable_custom,
             cjson,
             ta.state, e_tcode, e_turi, e_tlog, e_terr, e_cid,
             ya.state, e_ycode, e_yuri, e_ych, e_ybid, e_yerr, yt_has_def,
+            fa.state, e_fcode, e_furi, e_fpg, e_ferr, fb_has_def,
             tjson);
         send_http(fd, 200, "OK", "application/json", out, (size_t)n);
     } else if (strcmp(method, "POST") == 0 && strcmp(path, "/api/config") == 0) {
@@ -643,9 +690,10 @@ static void handle_client(int fd) {
         if (body) {
             char clear_k[32] = {0};
             if (jstr(body, "clear_key", clear_k, sizeof(clear_k)) == 0 && clear_k[0]) {
-                if (strcmp(clear_k, "twitch") == 0)       nc.keys.twitch_key[0] = '\0';
-                else if (strcmp(clear_k, "youtube") == 0) nc.keys.youtube_key[0] = '\0';
-                else if (strcmp(clear_k, "custom") == 0)  nc.keys.custom_key[0] = '\0';
+                if (strcmp(clear_k, "twitch") == 0)        nc.keys.twitch_key[0] = '\0';
+                else if (strcmp(clear_k, "youtube") == 0)  nc.keys.youtube_key[0] = '\0';
+                else if (strcmp(clear_k, "facebook") == 0) nc.keys.facebook_key[0] = '\0';
+                else if (strcmp(clear_k, "custom") == 0)   nc.keys.custom_key[0] = '\0';
                 preserve = 0;
             }
             jstr(body, "preset", nc.preset, sizeof(nc.preset));
@@ -660,6 +708,7 @@ static void handle_client(int fd) {
             }
             jstr(body, "twitch_url", nc.twitch_url, sizeof(nc.twitch_url));
             jstr(body, "youtube_url", nc.youtube_url, sizeof(nc.youtube_url));
+            jstr(body, "facebook_url", nc.facebook_url, sizeof(nc.facebook_url));
             jstr(body, "custom_url", nc.custom_url, sizeof(nc.custom_url));
 
             char sk[256] = {0};
@@ -678,6 +727,9 @@ static void handle_client(int fd) {
             if (jstr(body, "youtube_key", sk, sizeof(sk)) == 0 && sk[0])
                 snprintf(nc.keys.youtube_key, sizeof(nc.keys.youtube_key), "%s", sk);
             memset(sk, 0, sizeof(sk));
+            if (jstr(body, "facebook_key", sk, sizeof(sk)) == 0 && sk[0])
+                snprintf(nc.keys.facebook_key, sizeof(nc.keys.facebook_key), "%s", sk);
+            memset(sk, 0, sizeof(sk));
             if (jstr(body, "custom_key", sk, sizeof(sk)) == 0 && sk[0])
                 snprintf(nc.keys.custom_key, sizeof(nc.keys.custom_key), "%s", sk);
             memset(sk, 0, sizeof(sk));
@@ -695,6 +747,7 @@ static void handle_client(int fd) {
             ju32(body, "multistream", &nc.multistream);
             ju32(body, "enable_twitch", &nc.enable_twitch);
             ju32(body, "enable_youtube", &nc.enable_youtube);
+            ju32(body, "enable_facebook", &nc.enable_facebook);
             ju32(body, "enable_custom", &nc.enable_custom);
             uint32_t recalc = 0;
             if (ju32(body, "recalc", &recalc) == 0 && recalc) {
@@ -804,6 +857,40 @@ static void handle_client(int fd) {
     } else if (strcmp(method, "POST") == 0 && strcmp(path, "/api/youtube/unlink") == 0) {
         youtube_api_unlink();
         send_http(fd, 200, "OK", "application/json", "{\"ok\":true}", 11);
+    } else if (strcmp(method, "POST") == 0 && strcmp(path, "/api/facebook/auth") == 0) {
+        char aid[64] = {0}, ctok[128] = {0}, err[160] = {0};
+        if (body) {
+            jstr(body, "app_id", aid, sizeof(aid));
+            jstr(body, "client_token", ctok, sizeof(ctok));
+        }
+        int rc = facebook_api_start_device_auth(aid, ctok, err, sizeof(err));
+        memset(ctok, 0, sizeof(ctok));
+        if (rc == 0) {
+            send_http(fd, 200, "OK", "application/json", "{\"ok\":true}", 11);
+        } else {
+            char e[320], out[384];
+            json_escape_str(err, e, sizeof(e));
+            int n = snprintf(out, sizeof(out), "{\"ok\":false,\"error\":\"%s\"}", e);
+            send_http(fd, 400, "Bad Request", "application/json", out, (size_t)n);
+        }
+    } else if (strcmp(method, "POST") == 0 && strcmp(path, "/api/facebook/unlink") == 0) {
+        facebook_api_unlink();
+        send_http(fd, 200, "OK", "application/json", "{\"ok\":true}", 11);
+    } else if (strcmp(method, "POST") == 0 && strcmp(path, "/api/facebook/meta") == 0) {
+        char title[256] = {0}, desc[512] = {0}, priv[24] = {0}, err[160] = {0};
+        if (body) {
+            jstr(body, "title", title, sizeof(title));
+            jstr(body, "description", desc, sizeof(desc));
+            jstr(body, "privacy", priv, sizeof(priv));
+        }
+        if (facebook_api_set_meta(title, desc, priv, err, sizeof(err)) == 0) {
+            send_http(fd, 200, "OK", "application/json", "{\"ok\":true}", 11);
+        } else {
+            char e[320], out[384];
+            json_escape_str(err, e, sizeof(e));
+            int n = snprintf(out, sizeof(out), "{\"ok\":false,\"error\":\"%s\"}", e);
+            send_http(fd, 400, "Bad Request", "application/json", out, (size_t)n);
+        }
     } else if (strcmp(method, "POST") == 0 && strcmp(path, "/api/youtube/refresh_key") == 0) {
         char err[160] = {0};
         if (youtube_api_refresh_stream_key(err, sizeof(err)) == 0) {

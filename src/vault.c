@@ -107,8 +107,9 @@ int vault_load(bng_vault_keys_t *out) {
     struct vault_file_hdr hdr;
     if (read(fd, &hdr, sizeof(hdr)) != (ssize_t)sizeof(hdr)) { close(fd); return -1; }
     const size_t v1_len = offsetof(bng_vault_keys_t, custom_keys);
+    const size_t v2_len = offsetof(bng_vault_keys_t, facebook_key);
     if (memcmp(hdr.magic, VAULT_MAGIC, 8) != 0 ||
-        (hdr.ct_len != sizeof(*out) && hdr.ct_len != v1_len)) {
+        (hdr.ct_len != sizeof(*out) && hdr.ct_len != v1_len && hdr.ct_len != v2_len)) {
         close(fd);
         return -1;
     }
@@ -146,6 +147,13 @@ int vault_load(bng_vault_keys_t *out) {
         for (int i = 0; i < BNG_MAX_CUSTOM_DESTS; i++) {
             out->custom_keys[i][sizeof(out->custom_keys[i]) - 1] = '\0';
         }
+        out->facebook_key[sizeof(out->facebook_key) - 1] = '\0';
+        out->facebook_app_id[sizeof(out->facebook_app_id) - 1] = '\0';
+        out->facebook_client_token[sizeof(out->facebook_client_token) - 1] = '\0';
+        out->facebook_access_token[sizeof(out->facebook_access_token) - 1] = '\0';
+        out->facebook_target_id[sizeof(out->facebook_target_id) - 1] = '\0';
+        out->facebook_page_name[sizeof(out->facebook_page_name) - 1] = '\0';
+        out->facebook_video_id[sizeof(out->facebook_video_id) - 1] = '\0';
         /* Lossless v1 -> v2 migration */
         if (hdr.ct_len == v1_len && out->custom_key[0] && !out->custom_keys[0][0]) {
             snprintf(out->custom_keys[0], sizeof(out->custom_keys[0]), "%s", out->custom_key);

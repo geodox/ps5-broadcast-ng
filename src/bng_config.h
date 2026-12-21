@@ -14,9 +14,10 @@ typedef struct bng_custom_dest {
 } bng_custom_dest_t;
 
 typedef struct bng_config {
-    char              preset[32];       /* "twitch", "youtube", "custom" */
+    char              preset[32];       /* "twitch", "youtube", "facebook", "custom" */
     char              twitch_url[256];
     char              youtube_url[256];
+    char              facebook_url[256];
     char              custom_url[512];  /* mirrors custom_dests[0].url */
     bng_custom_dest_t custom_dests[BNG_MAX_CUSTOM_DESTS];
     uint32_t          custom_count;     /* 0..BNG_MAX_CUSTOM_DESTS */
@@ -26,12 +27,13 @@ typedef struct bng_config {
     uint32_t          fps;              /* 30 or 60 */
     uint32_t          video_kbps;       /* 1000..25000 */
     uint32_t          audio_kbps;       /* 64..320 */
-    uint32_t          audio_codec;      /* 0 = AAC-LC (Twitch/YouTube), 1 = Opus (Enhanced RTMP) */
+    uint32_t          audio_codec;      /* 0 = AAC-LC (Twitch/YouTube/Facebook), 1 = Opus (Enhanced RTMP) */
     uint32_t          full_screen;      /* 0 = game only, 1 = whole screen */
     uint32_t          auto_reconnect;   /* 0 or 1 */
     uint32_t          multistream;      /* 0 = active preset only, 1 = all enabled targets */
     uint32_t          enable_twitch;    /* 0 or 1 */
     uint32_t          enable_youtube;   /* 0 or 1 */
+    uint32_t          enable_facebook;  /* 0 or 1 */
     uint32_t          enable_custom;    /* 0 or 1 (mirrors any enabled custom dest) */
     uint32_t          display_comments; /* 0 or 1: show live chat overlay on PS5 */
     uint32_t          include_mic;      /* 0 or 1: capture & mix DualSense/USB mic audio */

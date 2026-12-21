@@ -30,6 +30,14 @@ typedef struct bng_vault_keys {
     char youtube_broadcast_id[64];
     /* Multi-custom RTMP stream keys (v2 extension, appended for lossless v1 migration) */
     char custom_keys[BNG_MAX_CUSTOM_DESTS][256];
+    /* Facebook Live Graph API / RTMPS credentials (v3 extension, appended for lossless v1/v2 migration) */
+    char facebook_key[256];
+    char facebook_app_id[64];
+    char facebook_client_token[128];
+    char facebook_access_token[512];
+    char facebook_target_id[64];
+    char facebook_page_name[128];
+    char facebook_video_id[64];
 } bng_vault_keys_t;
 
 /* Load and decrypt stream keys from BNG_VAULT_PATH. Returns 0 on success. */

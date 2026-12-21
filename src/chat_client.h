@@ -12,16 +12,16 @@
 
 typedef struct bng_chat_msg {
     uint64_t id;
-    char     platform[16]; /* "twitch" or "youtube" */
+    char     platform[16]; /* "twitch", "youtube", or "facebook" */
     char     author[64];
     char     text[256];
     uint64_t ts_ms;
 } bng_chat_msg_t;
 
-/* Start chat reader threads for active platforms (twitch_enabled / youtube_enabled).
+/* Start chat reader threads for active platforms (twitch / youtube / facebook).
  * Safe to call when already stopped; call chat_client_stop() when broadcast ends.
  */
-void chat_client_start(int twitch_enabled, int youtube_enabled);
+void chat_client_start(int twitch_enabled, int youtube_enabled, int facebook_enabled);
 
 /* Stop all chat reader threads cleanly. */
 void chat_client_stop(void);

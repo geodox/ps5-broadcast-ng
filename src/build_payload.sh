@@ -30,12 +30,18 @@ fi
 if [ -n "${BNG_YT_CLIENT_SECRET:-}" ]; then
     CFLAGS="$CFLAGS -DBNG_DEFAULT_YT_CLIENT_SECRET=\"$BNG_YT_CLIENT_SECRET\""
 fi
+if [ -n "${BNG_FB_APP_ID:-}" ]; then
+    CFLAGS="$CFLAGS -DBNG_DEFAULT_FB_APP_ID=\"$BNG_FB_APP_ID\""
+fi
+if [ -n "${BNG_FB_CLIENT_TOKEN:-}" ]; then
+    CFLAGS="$CFLAGS -DBNG_DEFAULT_FB_CLIENT_TOKEN=\"$BNG_FB_CLIENT_TOKEN\""
+fi
 
 # Rebuild hermes_cave -> src/caves_embed.h first
 bash "$ROOT/caves/build_caves.sh"
 
 OBJS=()
-for f in main kmem_lock libressl_dyn https_client stream_log mic_cap stream_avcap rtmp_pub vault bng_config twitch_helix youtube_api chat_client broadcast web_ui hermes_ui; do
+for f in main kmem_lock libressl_dyn https_client stream_log mic_cap stream_avcap rtmp_pub vault bng_config twitch_helix youtube_api facebook_api chat_client broadcast web_ui hermes_ui; do
     "$CC" $CFLAGS -c "$HERE/$f.c" -o "$BUILD/$f.o"
     OBJS+=("$BUILD/$f.o")
 done
