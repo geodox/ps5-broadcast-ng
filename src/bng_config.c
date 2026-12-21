@@ -57,7 +57,27 @@ void bng_config_sanitize(bng_config_t *cfg) {
     cfg->multistream = cfg->multistream ? 1u : 0u;
     cfg->enable_twitch = cfg->enable_twitch ? 1u : 0u;
     cfg->enable_youtube = cfg->enable_youtube ? 1u : 0u;
-    cfg->enable_custom = cfg->enable_custom ? 1u : 0u;
+    if (cfg->custom_count > BNG_MAX_CUSTOM_DESTS) cfg->custom_count = BNG_MAX_CUSTOM_DESTS;
+    uint32_t any_cu = 0;
+    for (uint32_t i = 0; i < cfg->custom_count; i++) {
+        if (!cfg->custom_dests[i].name[0]) {
+            if (i == 0) snprintf(cfg->custom_dests[i].name, sizeof(cfg->custom_dests[i].name), "Custom RTMP");
+            else        snprintf(cfg->custom_dests[i].name, sizeof(cfg->custom_dests[i].name), "Custom RTMP %u", i + 1);
+        }
+        cfg->custom_dests[i].enabled = cfg->custom_dests[i].enabled ? 1u : 0u;
+        if (cfg->custom_dests[i].enabled) any_cu = 1;
+    }
+    for (uint32_t i = cfg->custom_count; i < BNG_MAX_CUSTOM_DESTS; i++) {
+        cfg->custom_dests[i].enabled = 0;
+    }
+    cfg->enable_custom = any_cu;
+    if (cfg->custom_count > 0) {
+        snprintf(cfg->custom_url, sizeof(cfg->custom_url), "%s", cfg->custom_dests[0].url);
+        snprintf(cfg->keys.custom_key, sizeof(cfg->keys.custom_key), "%s", cfg->keys.custom_keys[0]);
+    } else {
+        cfg->custom_url[0] = '\0';
+        cfg->keys.custom_key[0] = '\0';
+    }
     cfg->display_comments = cfg->display_comments ? 1u : 0u;
     cfg->include_mic = cfg->include_mic ? 1u : 0u;
     if (strcmp(cfg->overlay_pos, "topLeft") != 0 &&
@@ -68,15 +88,40 @@ void bng_config_sanitize(bng_config_t *cfg) {
     }
 }
 
+void bng_config_recalc_multistream(bng_config_t *cfg) {
+    uint32_t cnt = (cfg->enable_twitch ? 1u : 0u) + (cfg->enable_youtube ? 1u : 0u);
+    uint32_t any_cu = 0;
+    for (uint32_t i = 0; i < cfg->custom_count && i < BNG_MAX_CUSTOM_DESTS; i++) {
+        if (cfg->custom_dests[i].enabled) { cnt++; any_cu = 1; }
+    }
+    cfg->enable_custom = any_cu;
+    cfg->multistream = (cnt > 1u) ? 1u : 0u;
+    if (cnt == 1u) {
+        if (cfg->enable_twitch)       snprintf(cfg->preset, sizeof(cfg->preset), "twitch");
+        else if (cfg->enable_youtube) snprintf(cfg->preset, sizeof(cfg->preset), "youtube");
+        else                          snprintf(cfg->preset, sizeof(cfg->preset), "custom");
+    }
+}
+
 const char *bng_config_active_url(const bng_config_t *cfg) {
     if (strcmp(cfg->preset, "twitch") == 0)  return cfg->twitch_url;
     if (strcmp(cfg->preset, "youtube") == 0) return cfg->youtube_url;
+    for (uint32_t i = 0; i < cfg->custom_count && i < BNG_MAX_CUSTOM_DESTS; i++) {
+        if (cfg->custom_dests[i].enabled && cfg->custom_dests[i].url[0])
+            return cfg->custom_dests[i].url;
+    }
+    if (cfg->custom_count > 0) return cfg->custom_dests[0].url;
     return cfg->custom_url;
 }
 
 const char *bng_config_active_key(const bng_config_t *cfg) {
     if (strcmp(cfg->preset, "twitch") == 0)  return cfg->keys.twitch_key;
     if (strcmp(cfg->preset, "youtube") == 0) return cfg->keys.youtube_key;
+    for (uint32_t i = 0; i < cfg->custom_count && i < BNG_MAX_CUSTOM_DESTS; i++) {
+        if (cfg->custom_dests[i].enabled && cfg->keys.custom_keys[i][0])
+            return cfg->keys.custom_keys[i];
+    }
+    if (cfg->custom_count > 0) return cfg->keys.custom_keys[0];
     return cfg->keys.custom_key;
 }
 
@@ -141,6 +186,9 @@ static void register_key_redactions(const bng_vault_keys_t *k) {
     if (k->twitch_key[0])            log_redact_secret(k->twitch_key);
     if (k->youtube_key[0])           log_redact_secret(k->youtube_key);
     if (k->custom_key[0])            log_redact_secret(k->custom_key);
+    for (int i = 0; i < BNG_MAX_CUSTOM_DESTS; i++) {
+        if (k->custom_keys[i][0])    log_redact_secret(k->custom_keys[i]);
+    }
     if (k->twitch_access_token[0])   log_redact_secret(k->twitch_access_token);
     if (k->twitch_refresh_token[0])  log_redact_secret(k->twitch_refresh_token);
     if (k->youtube_client_secret[0]) log_redact_secret(k->youtube_client_secret);
@@ -165,7 +213,7 @@ int bng_config_load(bng_config_t *cfg) {
         return -1;
     }
 
-    char buf[4096];
+    char buf[8192];
     size_t n = fread(buf, 1, sizeof(buf) - 1, fp);
     fclose(fp);
     buf[n] = '\0';
@@ -189,6 +237,27 @@ int bng_config_load(bng_config_t *cfg) {
     json_get_u32(buf, "display_comments", &cfg->display_comments);
     json_get_u32(buf, "include_mic", &cfg->include_mic);
     json_get_str(buf, "overlay_pos", cfg->overlay_pos, sizeof(cfg->overlay_pos));
+
+    uint32_t cc = 0;
+    if (json_get_u32(buf, "custom_count", &cc) == 0) {
+        if (cc > BNG_MAX_CUSTOM_DESTS) cc = BNG_MAX_CUSTOM_DESTS;
+        cfg->custom_count = cc;
+        for (uint32_t i = 0; i < cc; i++) {
+            char kn[32], ku[32], ke[32];
+            snprintf(kn, sizeof(kn), "custom%u_name", i);
+            snprintf(ku, sizeof(ku), "custom%u_url", i);
+            snprintf(ke, sizeof(ke), "custom%u_enabled", i);
+            json_get_str(buf, kn, cfg->custom_dests[i].name, sizeof(cfg->custom_dests[i].name));
+            json_get_str(buf, ku, cfg->custom_dests[i].url, sizeof(cfg->custom_dests[i].url));
+            json_get_u32(buf, ke, &cfg->custom_dests[i].enabled);
+        }
+    } else if (cfg->custom_url[0] || cfg->keys.custom_key[0] || cfg->keys.custom_keys[0][0]) {
+        /* Migrate legacy single custom_url/enable_custom into custom_dests[0] */
+        cfg->custom_count = 1;
+        snprintf(cfg->custom_dests[0].name, sizeof(cfg->custom_dests[0].name), "Custom RTMP");
+        snprintf(cfg->custom_dests[0].url, sizeof(cfg->custom_dests[0].url), "%s", cfg->custom_url);
+        cfg->custom_dests[0].enabled = cfg->enable_custom ? 1u : 0u;
+    }
 
     /* Migrate any legacy plaintext stream_key from old config.json into vault.bin */
     char legacy_key[256] = {0};
@@ -245,6 +314,12 @@ int bng_config_save(const bng_config_t *cfg) {
     fprintf(fp, "  \"enable_twitch\": %u,\n",   cfg->enable_twitch);
     fprintf(fp, "  \"enable_youtube\": %u,\n",  cfg->enable_youtube);
     fprintf(fp, "  \"enable_custom\": %u,\n",   cfg->enable_custom);
+    fprintf(fp, "  \"custom_count\": %u,\n",    cfg->custom_count);
+    for (uint32_t i = 0; i < cfg->custom_count && i < BNG_MAX_CUSTOM_DESTS; i++) {
+        fprintf(fp, "  \"custom%u_name\": ", i); json_write_escaped(fp, cfg->custom_dests[i].name); fprintf(fp, ",\n");
+        fprintf(fp, "  \"custom%u_url\": ", i);  json_write_escaped(fp, cfg->custom_dests[i].url);  fprintf(fp, ",\n");
+        fprintf(fp, "  \"custom%u_enabled\": %u,\n", i, cfg->custom_dests[i].enabled);
+    }
     fprintf(fp, "  \"display_comments\": %u,\n", cfg->display_comments);
     fprintf(fp, "  \"include_mic\": %u,\n",      cfg->include_mic);
     fprintf(fp, "  \"overlay_pos\": "); json_write_escaped(fp, cfg->overlay_pos); fprintf(fp, "\n");

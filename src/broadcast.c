@@ -16,8 +16,9 @@
 
 #define TARGET_Q_SLOTS 96
 
-static const char *TARGET_IDS[BNG_MAX_TARGETS]   = { "twitch", "youtube", "custom" };
-static const char *TARGET_NAMES[BNG_MAX_TARGETS] = { "Twitch", "YouTube", "Custom RTMP" };
+static const char *TARGET_IDS[BNG_MAX_TARGETS] = {
+    "twitch", "youtube", "custom0", "custom1", "custom2", "custom3"
+};
 
 typedef struct pkt_item {
     uint8_t *data;
@@ -30,6 +31,7 @@ typedef struct pkt_item {
 typedef struct target_ctx {
     int            idx;
     int            active;
+    char           name[48];
     char           url[512];
     char           key[256];
     uint32_t       width;
@@ -388,18 +390,42 @@ static void *viewer_poll_thread(void *arg) {
 
 static int prepare_targets(const bng_config_t *cfg, uint32_t acodec) {
     int count = 0;
-    const char *urls[BNG_MAX_TARGETS] = { cfg->twitch_url, cfg->youtube_url, cfg->custom_url };
-    const char *keys[BNG_MAX_TARGETS] = { cfg->keys.twitch_key, cfg->keys.youtube_key, cfg->keys.custom_key };
-    int want[BNG_MAX_TARGETS] = { 0, 0, 0 };
+    const char *urls[BNG_MAX_TARGETS]  = {0};
+    const char *keys[BNG_MAX_TARGETS]  = {0};
+    const char *names[BNG_MAX_TARGETS] = { "Twitch", "YouTube", "Custom RTMP", "Custom RTMP 2", "Custom RTMP 3", "Custom RTMP 4" };
+    int want[BNG_MAX_TARGETS] = {0};
+
+    urls[0] = cfg->twitch_url;
+    keys[0] = cfg->keys.twitch_key;
+    urls[1] = cfg->youtube_url;
+    keys[1] = cfg->keys.youtube_key;
+    for (uint32_t ci = 0; ci < cfg->custom_count && ci < BNG_MAX_CUSTOM_DESTS; ci++) {
+        urls[2 + ci] = cfg->custom_dests[ci].url;
+        keys[2 + ci] = cfg->keys.custom_keys[ci];
+        if (cfg->custom_dests[ci].name[0]) names[2 + ci] = cfg->custom_dests[ci].name;
+    }
 
     if (cfg->multistream) {
         want[0] = cfg->enable_twitch  && urls[0][0] && keys[0][0];
         want[1] = cfg->enable_youtube && urls[1][0] && keys[1][0];
-        want[2] = cfg->enable_custom  && urls[2][0] && keys[2][0];
+        for (uint32_t ci = 0; ci < cfg->custom_count && ci < BNG_MAX_CUSTOM_DESTS; ci++) {
+            want[2 + ci] = cfg->custom_dests[ci].enabled && urls[2 + ci][0] && keys[2 + ci][0];
+        }
+    } else if (strcmp(cfg->preset, "twitch") == 0) {
+        want[0] = urls[0][0] && keys[0][0];
+    } else if (strcmp(cfg->preset, "youtube") == 0) {
+        want[1] = urls[1][0] && keys[1][0];
     } else {
-        int p = (strcmp(cfg->preset, "twitch") == 0) ? 0 :
-                ((strcmp(cfg->preset, "youtube") == 0) ? 1 : 2);
-        want[p] = urls[p][0] && keys[p][0];
+        int any_en = 0;
+        for (uint32_t ci = 0; ci < cfg->custom_count && ci < BNG_MAX_CUSTOM_DESTS; ci++) {
+            if (cfg->custom_dests[ci].enabled && urls[2 + ci][0] && keys[2 + ci][0]) {
+                want[2 + ci] = 1;
+                any_en = 1;
+            }
+        }
+        if (!any_en && cfg->custom_count > 0 && urls[2][0] && keys[2][0]) {
+            want[2] = 1;
+        }
     }
 
     for (int i = 0; i < BNG_MAX_TARGETS; i++) {
@@ -412,6 +438,7 @@ static int prepare_targets(const bng_config_t *cfg, uint32_t acodec) {
 
         t->idx            = i;
         t->active         = want[i];
+        snprintf(t->name, sizeof(t->name), "%s", names[i]);
         t->thr_started    = 0;
         t->width          = cfg->width;
         t->height         = cfg->height;
@@ -562,7 +589,8 @@ static void *broadcast_worker(void *arg) {
                 if (!first_err[0]) {
                     pthread_mutex_lock(&g_targets[i].mtx);
                     snprintf(first_err, sizeof(first_err), "%s: %s",
-                             TARGET_NAMES[i], g_targets[i].last_error);
+                             g_targets[i].name[0] ? g_targets[i].name : TARGET_IDS[i],
+                             g_targets[i].last_error);
                     pthread_mutex_unlock(&g_targets[i].mtx);
                 }
             }
@@ -697,9 +725,15 @@ void broadcast_get_status(bng_status_t *out) {
     out->audio_active = atomic_load(&g_audio_active);
     out->viewer_count = atomic_load(&g_viewer_count);
 
-    for (int i = 0; i < BNG_MAX_TARGETS; i++) {
-        out->targets[i].id         = TARGET_IDS[i];
-        out->targets[i].name       = TARGET_NAMES[i];
+    uint32_t tcnt = 2u + out->cfg.custom_count;
+    if (tcnt > BNG_MAX_TARGETS) tcnt = BNG_MAX_TARGETS;
+    out->target_count = tcnt;
+    for (uint32_t i = 0; i < tcnt; i++) {
+        out->targets[i].id = TARGET_IDS[i];
+        if (i == 0)      snprintf(out->targets[i].name, sizeof(out->targets[i].name), "Twitch");
+        else if (i == 1) snprintf(out->targets[i].name, sizeof(out->targets[i].name), "YouTube");
+        else             snprintf(out->targets[i].name, sizeof(out->targets[i].name), "%s",
+                                  out->cfg.custom_dests[i - 2].name[0] ? out->cfg.custom_dests[i - 2].name : "Custom RTMP");
         out->targets[i].state      = (bng_state_t)atomic_load(&g_targets[i].state);
         out->targets[i].bytes_sent = atomic_load(&g_targets[i].bytes_sent);
         out->targets[i].dropped    = atomic_load(&g_targets[i].dropped);
@@ -721,6 +755,10 @@ int broadcast_update_config(const bng_config_t *new_cfg, int preserve_empty_key)
             snprintf(g_cfg.keys.youtube_key, sizeof(g_cfg.keys.youtube_key), "%s", old_keys.youtube_key);
         if (!g_cfg.keys.custom_key[0])
             snprintf(g_cfg.keys.custom_key, sizeof(g_cfg.keys.custom_key), "%s", old_keys.custom_key);
+        for (int i = 0; i < BNG_MAX_CUSTOM_DESTS; i++) {
+            if (!g_cfg.keys.custom_keys[i][0])
+                snprintf(g_cfg.keys.custom_keys[i], sizeof(g_cfg.keys.custom_keys[i]), "%s", old_keys.custom_keys[i]);
+        }
         if (!g_cfg.keys.twitch_client_id[0])
             snprintf(g_cfg.keys.twitch_client_id, sizeof(g_cfg.keys.twitch_client_id), "%s", old_keys.twitch_client_id);
         if (!g_cfg.keys.twitch_access_token[0])
@@ -776,7 +814,10 @@ int broadcast_start(char *err_out, size_t err_cap) {
     if (g_cfg.multistream) {
         if (g_cfg.enable_twitch  && g_cfg.twitch_url[0]  && g_cfg.keys.twitch_key[0])  ready_targets++;
         if (g_cfg.enable_youtube && g_cfg.youtube_url[0] && g_cfg.keys.youtube_key[0]) ready_targets++;
-        if (g_cfg.enable_custom  && g_cfg.custom_url[0]  && g_cfg.keys.custom_key[0])  ready_targets++;
+        for (uint32_t ci = 0; ci < g_cfg.custom_count && ci < BNG_MAX_CUSTOM_DESTS; ci++) {
+            if (g_cfg.custom_dests[ci].enabled && g_cfg.custom_dests[ci].url[0] && g_cfg.keys.custom_keys[ci][0])
+                ready_targets++;
+        }
         if (ready_targets == 0) {
             pthread_mutex_unlock(&g_mtx);
             if (err_out && err_cap) snprintf(err_out, err_cap, "Enable at least one destination with a saved stream key");

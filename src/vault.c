@@ -2,6 +2,7 @@
 #include "libressl_dyn.h"
 
 #include <fcntl.h>
+#include <stddef.h>
 #include <stdio.h>
 #include <string.h>
 #include <sys/stat.h>
@@ -105,7 +106,9 @@ int vault_load(bng_vault_keys_t *out) {
     if (fd < 0) return -1;
     struct vault_file_hdr hdr;
     if (read(fd, &hdr, sizeof(hdr)) != (ssize_t)sizeof(hdr)) { close(fd); return -1; }
-    if (memcmp(hdr.magic, VAULT_MAGIC, 8) != 0 || hdr.ct_len != sizeof(*out)) {
+    const size_t v1_len = offsetof(bng_vault_keys_t, custom_keys);
+    if (memcmp(hdr.magic, VAULT_MAGIC, 8) != 0 ||
+        (hdr.ct_len != sizeof(*out) && hdr.ct_len != v1_len)) {
         close(fd);
         return -1;
     }
@@ -140,6 +143,16 @@ int vault_load(bng_vault_keys_t *out) {
         out->youtube_refresh_token[sizeof(out->youtube_refresh_token) - 1] = '\0';
         out->youtube_channel_name[sizeof(out->youtube_channel_name) - 1] = '\0';
         out->youtube_broadcast_id[sizeof(out->youtube_broadcast_id) - 1] = '\0';
+        for (int i = 0; i < BNG_MAX_CUSTOM_DESTS; i++) {
+            out->custom_keys[i][sizeof(out->custom_keys[i]) - 1] = '\0';
+        }
+        /* Lossless v1 -> v2 migration */
+        if (hdr.ct_len == v1_len && out->custom_key[0] && !out->custom_keys[0][0]) {
+            snprintf(out->custom_keys[0], sizeof(out->custom_keys[0]), "%s", out->custom_key);
+        }
+        if (out->custom_keys[0][0]) {
+            snprintf(out->custom_key, sizeof(out->custom_key), "%s", out->custom_keys[0]);
+        }
         ok = 1;
     }
     g_ssl.EVP_CIPHER_CTX_free(ctx);

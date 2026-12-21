@@ -238,7 +238,10 @@ static void get_local_ip(char *out, size_t cap) {
     close(s);
 }
 
+extern int sceKernelSetProcessName(const char *name);
+
 int main(void) {
+    sceKernelSetProcessName("ps5-broadcast-ng");
     signal(SIGPIPE, SIG_IGN);
     signal(SIGTERM, on_signal);
     signal(SIGINT, on_signal);

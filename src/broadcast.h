@@ -13,11 +13,11 @@ typedef enum bng_state {
     BNG_STATE_ERROR,
 } bng_state_t;
 
-#define BNG_MAX_TARGETS 3
+#define BNG_MAX_TARGETS (2 + BNG_MAX_CUSTOM_DESTS)
 
 typedef struct bng_target_status {
     const char *id;
-    const char *name;
+    char        name[48];
     bng_state_t state;
     uint64_t    bytes_sent;
     uint64_t    dropped;
@@ -35,6 +35,7 @@ typedef struct bng_status {
     int                 audio_active;
     int                 viewer_count;
     char                last_error[192];
+    uint32_t            target_count;
     bng_target_status_t targets[BNG_MAX_TARGETS];
     bng_config_t        cfg;
 } bng_status_t;

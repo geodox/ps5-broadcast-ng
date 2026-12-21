@@ -7,13 +7,14 @@
 
 #include <stdint.h>
 
-#define BNG_VAULT_DIR  "/data/broadcast-ng"
-#define BNG_VAULT_PATH "/data/broadcast-ng/vault.bin"
+#define BNG_VAULT_DIR        "/data/broadcast-ng"
+#define BNG_VAULT_PATH       "/data/broadcast-ng/vault.bin"
+#define BNG_MAX_CUSTOM_DESTS 4
 
 typedef struct bng_vault_keys {
     char twitch_key[256];
     char youtube_key[256];
-    char custom_key[256];
+    char custom_key[256]; /* legacy slot 0 alias */
     /* Twitch Helix OAuth credentials (encrypted in vault.bin) */
     char twitch_client_id[64];
     char twitch_access_token[256];
@@ -27,6 +28,8 @@ typedef struct bng_vault_keys {
     char youtube_refresh_token[256];
     char youtube_channel_name[128];
     char youtube_broadcast_id[64];
+    /* Multi-custom RTMP stream keys (v2 extension, appended for lossless v1 migration) */
+    char custom_keys[BNG_MAX_CUSTOM_DESTS][256];
 } bng_vault_keys_t;
 
 /* Load and decrypt stream keys from BNG_VAULT_PATH. Returns 0 on success. */

@@ -218,18 +218,17 @@ static const char INDEX_HTML[] =
 "<button class='btn btn-quiet btn-sm' onclick='clearKey(\"youtube\")'>Clear</button>"
 "</div></div></div>"
 
-"<div class='dest-row'><div class='dest-top'>"
-"<div class='dest-l'><span class='sdot' style='background:var(--accent)'></span>"
-"<div style='min-width:0'><div class='dest-name'>Custom RTMP</div><div class='dest-sub' id='cu_sub'>Not configured</div></div></div>"
-"<div class='dest-r'>"
-"<button class='btn btn-quiet btn-sm' onclick='tog(\"cu_drawer\")'>Edit</button>"
-"<label class='switch'><input type='checkbox' id='en_cu' onchange='saveCfg()'><i></i></label>"
-"</div></div>"
-"<div class='drawer' id='cu_drawer'>"
-"<input id='custom_url' type='text' placeholder='rtmp:// or rtmps:// ingest URL' style='margin-bottom:8px'>"
-"<div class='row'><input id='cu_key' type='password' placeholder='Stream key'>"
-"<button class='btn btn-primary btn-sm' onclick='saveCustom()'>Save</button>"
-"<button class='btn btn-quiet btn-sm' onclick='clearKey(\"custom\")'>Clear</button>"
+"<div id='cuList'></div>"
+"<div class='dest-row' id='cuAddWrap'><div class='dest-top'>"
+"<div class='dest-l'><span class='sdot' style='background:var(--accent);opacity:.6'></span>"
+"<div style='min-width:0'><div class='dest-name' style='color:var(--muted)'>Custom RTMP</div><div class='dest-sub'>Add Kick, Restream, NGINX, or any RTMP/RTMPS server</div></div></div>"
+"<div class='dest-r'><button class='btn btn-quiet btn-sm' onclick='tog(\"cu_add_drawer\")'>+ Add</button></div>"
+"</div>"
+"<div class='drawer' id='cu_add_drawer'>"
+"<input id='cu_new_name' type='text' placeholder='Label (e.g. Kick, Restream)' style='margin-bottom:8px'>"
+"<input id='cu_new_url' type='text' placeholder='rtmp:// or rtmps:// ingest URL' style='margin-bottom:8px'>"
+"<div class='row'><input id='cu_new_key' type='password' placeholder='Stream key'>"
+"<button class='btn btn-primary btn-sm' onclick='addCustom()'>Add</button>"
 "</div></div></div>"
 
 "<div class='meta-box hidden' id='metaBox'>"
@@ -284,8 +283,9 @@ static const char INDEX_HTML[] =
 "const activeNames=[];"
 "const twOn=cfgLoaded?$('en_tw').checked:(d.multistream?!!d.enable_twitch:(d.preset==='twitch'));"
 "const ytOn=cfgLoaded?$('en_yt').checked:(d.multistream?!!d.enable_youtube:(d.preset==='youtube'));"
-"const cuOn=cfgLoaded?$('en_cu').checked:(d.multistream?!!d.enable_custom:(d.preset==='custom'));"
-"if(twOn)activeNames.push('Twitch');if(ytOn)activeNames.push('YouTube');if(cuOn)activeNames.push('Custom RTMP');"
+"const cdests=d.custom_dests||[];"
+"if(twOn)activeNames.push('Twitch');if(ytOn)activeNames.push('YouTube');"
+"cdests.forEach(c=>{if(c.enabled)activeNames.push(c.name||'Custom RTMP');});"
 "if(d.state==='LIVE'){sw.className='state s-live';st.textContent='Live';ss.textContent=(activeNames.join(' + ')||'Streaming')+' · '+d.width+'x'+d.height+' @ '+d.fps+' fps';hp.textContent='Live';}"
 "else if(d.state==='CONNECTING'||d.state==='RECONNECTING'){sw.className='state s-conn';st.textContent=d.state==='CONNECTING'?'Connecting…':'Reconnecting…';ss.textContent=activeNames.join(' + ')||'Ingest';hp.textContent='Connecting';}"
 "else if(d.state==='ERROR'){sw.className='state s-err';st.textContent='Stream error';ss.textContent=d.last_error||'Check logs for details';hp.textContent='Error';}"
@@ -310,15 +310,38 @@ static const char INDEX_HTML[] =
 "const ys=$('yt_sub');ys.textContent=ytL?((ya.channel||'YouTube')+(d.has_youtube_key?' · Ready':' · Live unlock pending')):(d.has_youtube_key?'Stream key saved':'Not linked');"
 "ys.className='dest-sub'+(ytL||d.has_youtube_key?' ok':'');"
 "$('yt_link').classList.toggle('hidden',ytL);$('yt_unlink').classList.toggle('hidden',!ytL);$('yt_refkey').classList.toggle('hidden',!(ytL&&!d.has_youtube_key));setCodeBox('yt_code',ya);"
-"const cs=$('cu_sub');cs.textContent=(d.custom_url&&d.has_custom_key)?(d.custom_url+' · Ready'):(d.has_custom_key?'Key saved (set URL)':'Not configured');"
-"cs.className='dest-sub'+((d.custom_url&&d.has_custom_key)?' ok':'');"
+"renderCustomList(cdests);"
+"$('cuAddWrap').classList.toggle('hidden',cdests.length>=4);"
 "$('metaBox').classList.toggle('hidden',!(twL||ytL));$('yt_priv').classList.toggle('hidden',!ytL);"
-"if(!cfgLoaded){cfgLoaded=true;$('en_tw').checked=twOn;$('en_yt').checked=ytOn;$('en_cu').checked=cuOn;"
-"$('custom_url').value=d.custom_url||'';$('height').value=String(d.height);$('fps').value=String(d.fps);"
+"if(!cfgLoaded){cfgLoaded=true;$('en_tw').checked=twOn;$('en_yt').checked=ytOn;"
+"$('height').value=String(d.height);$('fps').value=String(d.fps);"
 "$('video_kbps').value=d.video_kbps;$('audio_kbps').value=d.audio_kbps;$('audio_codec').value=String(d.audio_codec||0);"
 "$('full_screen').checked=!!d.full_screen;$('include_mic').checked=!!d.include_mic;$('display_comments').checked=!!d.display_comments;$('overlay_pos').value=d.overlay_pos||'bottomRight';$('auto_reconnect').checked=!!d.auto_reconnect;}}catch(e){}}"
-"function buildCfg(extra){const tw=$('en_tw').checked?1:0,yt=$('en_yt').checked?1:0,cu=$('en_cu').checked?1:0;"
-"const multi=(tw+yt+cu)>1?1:0;const preset=tw?'twitch':(yt?'youtube':'custom');"
+"let lastCuSig='';"
+"function renderCustomList(list){"
+"const sig=JSON.stringify(list);if(sig===lastCuSig)return;lastCuSig=sig;"
+"const openSet={};list.forEach((_,i)=>{const el=$('cu_dr_'+i);if(el&&el.style.display==='block')openSet[i]=1;});"
+"$('cuList').innerHTML=list.map((c,i)=>{"
+"const ok=!!(c.url&&c.has_key);const sub=ok?(escH(c.url)+' · Ready'):(c.has_key?'Key saved (set URL)':'Missing URL or key');"
+"return '<div class=\"dest-row\"><div class=\"dest-top\">'+"
+"'<div class=\"dest-l\"><span class=\"sdot\" style=\"background:var(--accent)\"></span>'+"
+"'<div style=\"min-width:0\"><div class=\"dest-name\">'+escH(c.name||'Custom RTMP')+'</div><div class=\"dest-sub'+(ok?' ok':'')+'\">'+sub+'</div></div></div>'+"
+"'<div class=\"dest-r\">'+"
+"'<button class=\"btn btn-quiet btn-sm\" onclick=\"tog(\\'cu_dr_'+i+'\\')\">Edit</button>'+"
+"'<label class=\"switch\"><input type=\"checkbox\" '+(c.enabled?'checked':'')+' onchange=\"togCustom('+i+',this.checked)\"><i></i></label>'+"
+"'</div></div>'+"
+"'<div class=\"drawer\" id=\"cu_dr_'+i+'\" style=\"display:'+(openSet[i]?'block':'none')+'\">'+"
+"'<input id=\"cu_nm_'+i+'\" type=\"text\" value=\"'+escH(c.name||'')+'\" placeholder=\"Label\" style=\"margin-bottom:8px\">'+"
+"'<input id=\"cu_ur_'+i+'\" type=\"text\" value=\"'+escH(c.url||'')+'\" placeholder=\"rtmp:// or rtmps:// ingest URL\" style=\"margin-bottom:8px\">'+"
+"'<div class=\"row\"><input id=\"cu_ky_'+i+'\" type=\"password\" placeholder=\"'+(c.has_key?'Saved (enter to replace)':'Stream key')+'\">'+"
+"'<button class=\"btn btn-primary btn-sm\" onclick=\"saveCustomAt('+i+')\">Save</button>'+"
+"'<button class=\"btn btn-quiet btn-sm\" onclick=\"delCustom('+i+')\">Delete</button>'+"
+"'</div></div></div>';"
+"}).join('');}"
+"function buildCfg(extra){const tw=$('en_tw').checked?1:0,yt=$('en_yt').checked?1:0;"
+"const cdests=(lastData&&lastData.custom_dests)||[];"
+"const cuCnt=cdests.filter(c=>c.enabled).length;const cu=cuCnt>0?1:0;"
+"const multi=(tw+yt+cuCnt)>1?1:0;const preset=tw?'twitch':(yt?'youtube':'custom');"
 "return Object.assign({preset:preset,multistream:multi,enable_twitch:tw,enable_youtube:yt,enable_custom:cu,"
 "height:Number($('height').value),fps:Number($('fps').value),video_kbps:Number($('video_kbps').value),"
 "audio_kbps:Number($('audio_kbps').value),audio_codec:Number($('audio_codec').value),"
@@ -327,7 +350,17 @@ static const char INDEX_HTML[] =
 "async function saveCfg(extra){const r=await fetch('/api/config',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(buildCfg(extra))});"
 "if(r.ok){const m=$('saveMsg');m.textContent='Saved';setTimeout(()=>m.textContent='',1400);poll();}}"
 "async function saveKey(p,inp){const v=$(inp).value.trim();if(!v)return;const ex={};ex[p+'_key']=v;await saveCfg(ex);$(inp).value='';tog(inp.replace('_key','_drawer'));}"
-"async function saveCustom(){const u=$('custom_url').value.trim(),k=$('cu_key').value.trim();const ex={preset:'custom',rtmp_url:u};if(k)ex.custom_key=k;await saveCfg(ex);$('cu_key').value='';tog('cu_drawer');}"
+"async function addCustom(){const nm=$('cu_new_name').value.trim(),u=$('cu_new_url').value.trim(),k=$('cu_new_key').value.trim();"
+"if(!u)return;const r=await fetch('/api/custom/save',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({idx:99,name:nm||'Custom RTMP',url:u,key:k,enabled:1})});"
+"if(r.ok){$('cu_new_name').value='';$('cu_new_url').value='';$('cu_new_key').value='';tog('cu_add_drawer');lastCuSig='';poll();}}"
+"async function saveCustomAt(i){const nm=$('cu_nm_'+i).value.trim(),u=$('cu_ur_'+i).value.trim(),k=$('cu_ky_'+i).value.trim();"
+"const body={idx:i,name:nm||'Custom RTMP',url:u};if(k)body.key=k;"
+"const r=await fetch('/api/custom/save',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(body)});"
+"if(r.ok){$('cu_ky_'+i).value='';tog('cu_dr_'+i);lastCuSig='';const m=$('saveMsg');m.textContent='Saved';setTimeout(()=>m.textContent='',1400);poll();}}"
+"async function delCustom(i){const r=await fetch('/api/custom/delete',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({idx:i})});"
+"if(r.ok){lastCuSig='';poll();}}"
+"async function togCustom(i,on){const r=await fetch('/api/custom/toggle',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({idx:i,enabled:on?1:0})});"
+"if(r.ok){lastCuSig='';const m=$('saveMsg');m.textContent='Saved';setTimeout(()=>m.textContent='',1400);poll();}}"
 "async function clearKey(p){await fetch('/api/config',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({clear_key:p})});poll();}"
 "async function toggleLive(){const active=(curState==='LIVE'||curState==='CONNECTING'||curState==='RECONNECTING');"
 "if(!active)await saveCfg();await fetch(active?'/api/stop':'/api/start',{method:'POST'});setTimeout(poll,300);}"
@@ -492,6 +525,10 @@ static void handle_client(int fd) {
         int h_tw = st.cfg.keys.twitch_key[0] ? 1 : 0;
         int h_yt = st.cfg.keys.youtube_key[0] ? 1 : 0;
         int h_cu = st.cfg.keys.custom_key[0] ? 1 : 0;
+        int h_ck[BNG_MAX_CUSTOM_DESTS] = {0};
+        for (uint32_t ci = 0; ci < st.cfg.custom_count && ci < BNG_MAX_CUSTOM_DESTS; ci++) {
+            h_ck[ci] = st.cfg.keys.custom_keys[ci][0] ? 1 : 0;
+        }
         int h_act = bng_config_active_key(&st.cfg)[0] ? 1 : 0;
         char e_cid[128] = {0}, e_ybid[128] = {0};
         json_escape_str(st.cfg.keys.twitch_client_id, e_cid, sizeof(e_cid));
@@ -534,22 +571,35 @@ static void handle_client(int fd) {
             }
         }
 
-        char tjson[1024] = "[";
+        char tjson[2048] = "[";
         size_t tpos = 1;
-        for (int ti = 0; ti < BNG_MAX_TARGETS; ti++) {
-            char te[256];
+        for (uint32_t ti = 0; ti < st.target_count && ti < BNG_MAX_TARGETS; ti++) {
+            char te[256], tn[128];
             json_escape_str(st.targets[ti].last_error, te, sizeof(te));
+            json_escape_str(st.targets[ti].name, tn, sizeof(tn));
             tpos += (size_t)snprintf(tjson + tpos, sizeof(tjson) - tpos,
                 "%s{\"id\":\"%s\",\"name\":\"%s\",\"state\":\"%s\","
                 "\"bytes_sent\":%llu,\"dropped\":%llu,\"error\":\"%s\"}",
-                ti ? "," : "", st.targets[ti].id, st.targets[ti].name,
+                ti ? "," : "", st.targets[ti].id, tn,
                 bng_state_name(st.targets[ti].state),
                 (unsigned long long)st.targets[ti].bytes_sent,
                 (unsigned long long)st.targets[ti].dropped, te);
         }
         snprintf(tjson + tpos, sizeof(tjson) - tpos, "]");
 
-        char out[8192];
+        char cjson[4096] = "[";
+        size_t cpos = 1;
+        for (uint32_t ci = 0; ci < st.cfg.custom_count && ci < BNG_MAX_CUSTOM_DESTS; ci++) {
+            char cn[128], cu[1024];
+            json_escape_str(st.cfg.custom_dests[ci].name, cn, sizeof(cn));
+            json_escape_str(st.cfg.custom_dests[ci].url, cu, sizeof(cu));
+            cpos += (size_t)snprintf(cjson + cpos, sizeof(cjson) - cpos,
+                "%s{\"idx\":%u,\"name\":\"%s\",\"url\":\"%s\",\"enabled\":%u,\"has_key\":%d}",
+                ci ? "," : "", ci, cn, cu, st.cfg.custom_dests[ci].enabled, h_ck[ci]);
+        }
+        snprintf(cjson + cpos, sizeof(cjson) - cpos, "]");
+
+        char out[12288];
         int n = snprintf(out, sizeof(out),
             "{\"version\":\"%s\",\"local_ip\":\"%s\",\"state\":\"%s\",\"uptime_sec\":%llu,"
             "\"video_frames\":%llu,\"audio_frames\":%llu,\"bytes_sent\":%llu,"
@@ -561,6 +611,7 @@ static void handle_client(int fd) {
             "\"width\":%u,\"height\":%u,\"fps\":%u,\"video_kbps\":%u,\"audio_kbps\":%u,\"audio_codec\":%u,"
             "\"full_screen\":%u,\"auto_reconnect\":%u,\"display_comments\":%u,\"include_mic\":%u,\"overlay_pos\":\"%s\","
             "\"multistream\":%u,\"enable_twitch\":%u,\"enable_youtube\":%u,\"enable_custom\":%u,"
+            "\"custom_dests\":%s,"
             "\"twitch_auth\":{\"state\":\"%s\",\"user_code\":\"%s\",\"verification_uri\":\"%s\","
             "\"login\":\"%s\",\"error\":\"%s\",\"client_id\":\"%s\"},"
             "\"youtube_auth\":{\"state\":\"%s\",\"user_code\":\"%s\",\"verification_uri\":\"%s\","
@@ -578,6 +629,7 @@ static void handle_client(int fd) {
             st.cfg.fps, st.cfg.video_kbps, st.cfg.audio_kbps, st.cfg.audio_codec,
             st.cfg.full_screen, st.cfg.auto_reconnect, st.cfg.display_comments, st.cfg.include_mic, st.cfg.overlay_pos,
             st.cfg.multistream, st.cfg.enable_twitch, st.cfg.enable_youtube, st.cfg.enable_custom,
+            cjson,
             ta.state, e_tcode, e_turi, e_tlog, e_terr, e_cid,
             ya.state, e_ycode, e_yuri, e_ych, e_ybid, e_yerr, yt_has_def,
             tjson);
@@ -644,8 +696,76 @@ static void handle_client(int fd) {
             ju32(body, "enable_twitch", &nc.enable_twitch);
             ju32(body, "enable_youtube", &nc.enable_youtube);
             ju32(body, "enable_custom", &nc.enable_custom);
+            uint32_t recalc = 0;
+            if (ju32(body, "recalc", &recalc) == 0 && recalc) {
+                bng_config_recalc_multistream(&nc);
+            }
         }
         broadcast_update_config(&nc, preserve);
+        vault_zero(&nc.keys);
+        send_http(fd, 200, "OK", "application/json", "{\"ok\":true}", 11);
+    } else if (strcmp(method, "POST") == 0 && strcmp(path, "/api/custom/save") == 0) {
+        bng_status_t st;
+        broadcast_get_status(&st);
+        bng_config_t nc = st.cfg;
+        vault_zero(&st.cfg.keys);
+        if (body) {
+            uint32_t idx = nc.custom_count;
+            ju32(body, "idx", &idx);
+            if (idx >= nc.custom_count) {
+                if (nc.custom_count >= BNG_MAX_CUSTOM_DESTS) {
+                    vault_zero(&nc.keys);
+                    send_http(fd, 400, "Bad Request", "application/json", "{\"ok\":false,\"error\":\"Max 4 custom destinations\"}", 48);
+                    return;
+                }
+                idx = nc.custom_count++;
+                memset(&nc.custom_dests[idx], 0, sizeof(nc.custom_dests[idx]));
+                nc.keys.custom_keys[idx][0] = '\0';
+            }
+            jstr(body, "name", nc.custom_dests[idx].name, sizeof(nc.custom_dests[idx].name));
+            jstr(body, "url", nc.custom_dests[idx].url, sizeof(nc.custom_dests[idx].url));
+            ju32(body, "enabled", &nc.custom_dests[idx].enabled);
+            char sk[256] = {0};
+            if (jstr(body, "key", sk, sizeof(sk)) == 0 && sk[0]) {
+                snprintf(nc.keys.custom_keys[idx], sizeof(nc.keys.custom_keys[idx]), "%s", sk);
+            }
+            memset(sk, 0, sizeof(sk));
+            bng_config_recalc_multistream(&nc);
+        }
+        broadcast_update_config(&nc, 1);
+        vault_zero(&nc.keys);
+        send_http(fd, 200, "OK", "application/json", "{\"ok\":true}", 11);
+    } else if (strcmp(method, "POST") == 0 && strcmp(path, "/api/custom/delete") == 0) {
+        bng_status_t st;
+        broadcast_get_status(&st);
+        bng_config_t nc = st.cfg;
+        vault_zero(&st.cfg.keys);
+        uint32_t idx = BNG_MAX_CUSTOM_DESTS;
+        if (body && ju32(body, "idx", &idx) == 0 && idx < nc.custom_count) {
+            for (uint32_t i = idx; i + 1 < nc.custom_count; i++) {
+                nc.custom_dests[i] = nc.custom_dests[i + 1];
+                memcpy(nc.keys.custom_keys[i], nc.keys.custom_keys[i + 1], sizeof(nc.keys.custom_keys[i]));
+            }
+            nc.custom_count--;
+            memset(&nc.custom_dests[nc.custom_count], 0, sizeof(nc.custom_dests[nc.custom_count]));
+            memset(nc.keys.custom_keys[nc.custom_count], 0, sizeof(nc.keys.custom_keys[nc.custom_count]));
+            bng_config_recalc_multistream(&nc);
+            broadcast_update_config(&nc, 0);
+        }
+        vault_zero(&nc.keys);
+        send_http(fd, 200, "OK", "application/json", "{\"ok\":true}", 11);
+    } else if (strcmp(method, "POST") == 0 && strcmp(path, "/api/custom/toggle") == 0) {
+        bng_status_t st;
+        broadcast_get_status(&st);
+        bng_config_t nc = st.cfg;
+        vault_zero(&st.cfg.keys);
+        uint32_t idx = BNG_MAX_CUSTOM_DESTS, en = 0;
+        if (body && ju32(body, "idx", &idx) == 0 && idx < nc.custom_count) {
+            ju32(body, "enabled", &en);
+            nc.custom_dests[idx].enabled = en ? 1u : 0u;
+            bng_config_recalc_multistream(&nc);
+            broadcast_update_config(&nc, 1);
+        }
         vault_zero(&nc.keys);
         send_http(fd, 200, "OK", "application/json", "{\"ok\":true}", 11);
     } else if (strcmp(method, "POST") == 0 && strcmp(path, "/api/notify") == 0) {

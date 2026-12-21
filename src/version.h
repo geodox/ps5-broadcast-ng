@@ -1,7 +1,7 @@
 #ifndef BNG_VERSION_H
 #define BNG_VERSION_H
 
-#define BNG_VERSION "26.12.20a"
+#define BNG_VERSION "26.12.20b"
 
 #ifndef BNG_GIT_SHA
 #define BNG_GIT_SHA "dev"
