@@ -4,7 +4,7 @@
 
 # ps5-broadcast-ng
 
-**Native PS5 Broadcast to Twitch, YouTube, Custom RTMP/RTMPS, and simultaneous Multistream — up to 4K60, with zero PSN.**
+**Native PS5 Broadcast to Twitch, YouTube, Facebook Live, multiple Custom RTMP/RTMPS servers, and simultaneous Multistream — up to 4K60, with zero PSN.**
 
 No PSN account, no PC, no capture card, and no developer apps to create.
 Everything runs in memory from a single ELF payload — a reboot returns your console to stock.
@@ -12,7 +12,7 @@ Everything runs in memory from a single ELF payload — a reboot returns your co
 [![PS5](https://img.shields.io/badge/Platform-PlayStation%205-174B91?style=for-the-badge)](#before-installing)
 [![Firmware](https://img.shields.io/badge/Firmware-11.00%20%E2%80%93%2013.60-168E78?style=for-the-badge)](#before-installing)
 [![Streaming](https://img.shields.io/badge/Protocol-RTMP%20%2F%20RTMPS%20%2F%20E--RTMP-9146FF?style=for-the-badge)](#features)
-[![Multistream](https://img.shields.io/badge/Multistream-Twitch%20%2B%20YouTube%20%2B%20Custom-FF3B30?style=for-the-badge)](#simultaneous-multistream)
+[![Multistream](https://img.shields.io/badge/Multistream-Twitch%20%2B%20YouTube%20%2B%20Facebook%20%2B%20Custom-FF3B30?style=for-the-badge)](#simultaneous-multistream)
 [![MIT License](https://img.shields.io/badge/License-MIT-556477?style=for-the-badge)](LICENSE)
 [![Discord](https://img.shields.io/badge/Discord-Join%20Server-5865F2?style=for-the-badge&logo=discord&logoColor=white)](https://discord.gg/VEAsPEMkYg)
 [![Ko-fi](https://img.shields.io/badge/Support-Ko--fi-FF5E5B?style=for-the-badge&logo=ko-fi&logoColor=white)](https://ko-fi.com/geodox)
@@ -61,9 +61,9 @@ Download the latest `ps5-broadcast-ng.elf` from [GitHub Releases](https://github
    ```
 
 2. Open `http://<ps5-ip>:8090` on your phone or computer.
-3. Under **Destinations**, click **Link** on **Twitch** and/or **YouTube**, copy the activation code, and approve it at `twitch.tv/activate` or `google.com/device`.
-   - Your stream key, username/channel name, title updates, and live viewer count are configured automatically.
-   - Prefer not to link an account? Click **Key** (or **Edit** on **Custom RTMP**) to paste a stream key / ingest URL directly.
+3. Under **Destinations**, click **Link** on **Twitch**, **YouTube**, and/or **Facebook Live**, copy the activation code, and approve it at `twitch.tv/activate`, `google.com/device`, or `facebook.com/device`.
+   - Your stream key, username/channel/page name, title/description/privacy updates, and live viewer count are configured automatically.
+   - Prefer not to link an account? Click **Key** to paste a stream key directly, or click **+ Add** under **Custom RTMP** to add up to 4 custom RTMP/RTMPS servers.
 4. Your credentials are saved encrypted on the console at `/data/broadcast-ng/vault.bin` (console-bound AES-256-GCM, `0600`).
 5. Click **Go Live** from `:8090` — or open **Broadcast** directly from the PS5 **Control Center**!
 
@@ -75,27 +75,29 @@ Download the latest `ps5-broadcast-ng.elf` from [GitHub Releases](https://github
 
 Re-enables Sony's native **Broadcast** menu in the PS5 Control Center (`ServiceSelection`, `BroadcastSetup`, `BroadcastOptions`, `OnAir`, `ConfirmStop`) without PSN sign-in:
 
-- Shows your linked **Twitch** username (`Twitch | <username>`), **YouTube** channel (`YouTube | <channel>`), and **Custom RTMP** right inside PS5's native service list.
-- Entering a stream title (or YouTube privacy/description) in PS5's native **Broadcast Setup** screen updates your channel automatically — and syncs your Twitch game category.
+- **Native Change Service Multistream Toggles:** Linked destinations (**Twitch**, **YouTube**, **Facebook Live**, and your configured **Custom RTMP** servers) appear with native PS5 checkboxes (`✕` to toggle ON/OFF for multistream, `□` to open an active service's native Setup panel, with native PS5 button hints underneath). Unlinked services are automatically hidden.
+- **1440p & 4K in Native Video Quality:** Adds `2560 × 1440` and `3840 × 2160` (30/60 fps) directly into PS5's native **Broadcast Options → Video Quality** dropdown.
+- Entering a stream title (or YouTube/Facebook description & privacy) updates your channel automatically — and syncs your Twitch game category.
 - Live uptime and viewer count feed directly into PS5's native **OnAir** card.
 
-### 1-Click Twitch & YouTube Linking
+### 1-Click Twitch, YouTube & Facebook Live Linking
 
 - **Twitch (Helix OAuth):** Device Code Grant login (`twitch.tv/activate`), automatic stream key fetch, automatic token refresh, stream title & game category sync (`PATCH /helix/channels`), and live viewer count (`GET /helix/streams`).
 - **YouTube (Data API v3):** Device Code Grant login (`google.com/device`), automatic stream key creation/fetch, automatic `liveBroadcast` creation & binding (`enableAutoStart` + `enableAutoStop`) so streams appear live on your channel immediately, title/description/privacy updates, and live viewer count.
-- **Custom RTMP / RTMPS:** Stream to any `rtmp://` or `rtmps://` server (Kick, Restream, self-hosted NGINX/MediaMTX, etc.) with standard AAC-LC or Enhanced RTMP v2 Opus.
+- **Facebook Live (Graph API):** Device Login (`facebook.com/device`) with automatic `LIVE_NOW` broadcast creation & RTMPS ingest (`rtmps://live-api-s.facebook.com:443/rtmp`), title/description/privacy (`Public` / `Friends` / `Only Me`) sync, live viewer count, and live comments — plus manual Live Producer persistent stream-key fallback.
+- **Multiple Custom RTMP / RTMPS (up to 4):** Add, label, edit, delete, and individually toggle up to 4 custom `rtmp://` or `rtmps://` servers (Kick, Restream, self-hosted NGINX/MediaMTX, etc.) with standard AAC-LC or Enhanced RTMP v2 Opus.
 
 ### Simultaneous Multistream
 
-Toggle on **2 or more destinations** (any combination of **Twitch**, **YouTube**, and **Custom RTMP**) in `:8090` to stream to all of them simultaneously from a **single hardware H.264 encode**:
+Toggle on **2 or more destinations** (any combination of **Twitch**, **YouTube**, **Facebook Live**, and up to **4 Custom RTMP** servers) from PS5's native **Change Service** panel or `:8090` to stream to all of them simultaneously from a **single hardware H.264 encode**:
 
 - Each destination runs on its own isolated sender thread and bounded packet queue — a slow or dropped connection on one platform never stalls the others.
 - Clickable green **`LIVE ↗`** badges in `:8090` jump straight to your live Twitch channel or YouTube watch page.
 
 ### Live Chat Overlay
 
-- Reads live chat from **Twitch IRC (TLS 6697)** and **YouTube Live Chat** simultaneously while broadcasting.
-- Renders native translucent chat cards (with PS5's built-in Twitch & YouTube icons) and a **`LIVE · <viewers>`** pill directly over **games and the Home screen** via `NPXS40011` (`rnps-notification-overlay`) — no voice chat session required, zero HBC binary patching, and full coexistence with `ps5-discord-ng`'s Voice Overlay.
+- Reads live chat from **Twitch IRC (TLS 6697)**, **YouTube Live Chat**, and **Facebook Live Comments** simultaneously while broadcasting.
+- Renders native translucent chat cards (with platform badges/icons) and a **`LIVE · <viewers>`** pill directly over **games and the Home screen** via `NPXS40011` (`rnps-notification-overlay`) — no voice chat session required, zero HBC binary patching, and full coexistence with `ps5-discord-ng`'s Voice Overlay.
 - Pick any screen corner (**Bottom Right** by default so it never overlaps `ps5-discord-ng` at Top Right) from `:8090` or PS5's native **Broadcast Options → Overlay Position**, and read unified chat in the `:8090` **Live Chat** card.
 
 ### Hardware Video, Audio & Microphone Mixing
@@ -152,8 +154,8 @@ The payload is written to `out/ps5-broadcast-ng.elf`.
 
 ```text
 src/            payload entry, broadcast engine, RTMP/RTMPS publisher, Avcap2 + mic mixer,
-                Twitch Helix & YouTube Data API v3 clients, live chat, AES-256-GCM vault,
-                web panel (:8090), and chainable Hermes UI installer
+                Twitch Helix, YouTube Data API v3 & Facebook Graph API clients, live chat,
+                AES-256-GCM vault, web panel (:8090), and chainable Hermes UI installer
 caves/          position-independent x86_64 Hermes evaluateJavaScript hook cave (BNGHRMS2)
 assets/         README banner and screenshots
 PRIVACY.md      privacy policy for local OAuth linking
@@ -170,7 +172,7 @@ PRIVACY.md      privacy policy for local OAuth linking
 - **Ko-fi supporters** — thank you for [supporting development](https://ko-fi.com/geodox). You keep these projects going.
 - **Testers** — everyone who tested early builds and shared logs on [Discord](https://discord.gg/VEAsPEMkYg) or [GitHub Issues](https://github.com/geodox/ps5-broadcast-ng/issues).
 
-This is an independent, unofficial community homebrew project. It is not affiliated with or endorsed by Sony Interactive Entertainment, PlayStation, Twitch, or YouTube.
+This is an independent, unofficial community homebrew project. It is not affiliated with or endorsed by Sony Interactive Entertainment, PlayStation, Twitch, YouTube, or Meta/Facebook.
 
 ## License
 
