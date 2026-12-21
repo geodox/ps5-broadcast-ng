@@ -34,7 +34,7 @@ static const char INDEX_HTML[] =
 "<title>Broadcast NG</title><style>"
 ":root{"
 "--bg:#111214;--surface:#1b1c1f;--raised:#232428;--line:#2e3035;--text:#f2f3f5;--muted:#a3a7ae;--faint:#6d7079;"
-"--accent:#5865f2;--accent-hi:#6d78f5;--on-accent:#fff;--live:#f23f43;--ok:#23a55a;--warn:#f0b232;--tw:#9146ff;--yt:#ff3b30;--fb:#1877f2;"
+"--accent:#5865f2;--accent-hi:#6d78f5;--on-accent:#fff;--live:#f23f43;--ok:#23a55a;--warn:#f0b232;--tw:#9146ff;--yt:#ff3b30;--fb:#1877f2;--tt:#fe2c55;--kk:#53fc18;"
 "--shadow:0 1px 0 rgba(255,255,255,.03) inset,0 10px 30px rgba(0,0,0,.35)}"
 "*{box-sizing:border-box}html{-webkit-text-size-adjust:100%}"
 "body{margin:0;background:var(--bg);color:var(--text);font:15px/1.45 -apple-system,BlinkMacSystemFont,'Segoe UI',Roboto,'Helvetica Neue',Arial,sans-serif;-webkit-font-smoothing:antialiased}"
@@ -239,6 +239,34 @@ static const char INDEX_HTML[] =
 "<button class='btn btn-quiet btn-sm' onclick='fbAuth()'>Device Login</button></div>"
 "</div></div>"
 
+"<div class='dest-row'><div class='dest-top'>"
+"<div class='dest-l'><span class='sdot' style='background:var(--tt)'></span>"
+"<div style='min-width:0'><div class='dest-name'>TikTok Live</div><div class='dest-sub' id='tt_sub'>Not configured</div></div></div>"
+"<div class='dest-r'>"
+"<button class='btn btn-quiet btn-sm' onclick='tog(\"tt_drawer\")'>Edit</button>"
+"<label class='switch'><input type='checkbox' id='en_tt' onchange='saveCfg()'><i></i></label>"
+"</div></div>"
+"<div class='drawer' id='tt_drawer'>"
+"<input id='tiktok_url' type='text' placeholder='TikTok Server URL (rtmp:// or rtmps:// from LIVE Center)' style='margin-bottom:8px'>"
+"<div class='row'><input id='tt_key' type='password' placeholder='TikTok Stream Key'>"
+"<button class='btn btn-primary btn-sm' onclick='saveTikTok()'>Save</button>"
+"<button class='btn btn-quiet btn-sm' onclick='clearKey(\"tiktok\")'>Clear</button>"
+"</div></div></div>"
+
+"<div class='dest-row'><div class='dest-top'>"
+"<div class='dest-l'><span class='sdot' style='background:var(--kk)'></span>"
+"<div style='min-width:0'><div class='dest-name'>Kick</div><div class='dest-sub' id='kk_sub'>Not configured</div></div></div>"
+"<div class='dest-r'>"
+"<button class='btn btn-quiet btn-sm' onclick='tog(\"kk_drawer\")'>Edit</button>"
+"<label class='switch'><input type='checkbox' id='en_kk' onchange='saveCfg()'><i></i></label>"
+"</div></div>"
+"<div class='drawer' id='kk_drawer'>"
+"<input id='kick_url' type='text' placeholder='rtmps://fa723fc1b171.global-contribute.live-video.net/app' style='margin-bottom:8px'>"
+"<div class='row'><input id='kk_key' type='password' placeholder='Kick Stream Key (from Creator Dashboard)'>"
+"<button class='btn btn-primary btn-sm' onclick='saveKick()'>Save</button>"
+"<button class='btn btn-quiet btn-sm' onclick='clearKey(\"kick\")'>Clear</button>"
+"</div></div></div>"
+
 "<div id='cuList'></div>"
 "<div class='dest-row' id='cuAddWrap'><div class='dest-top'>"
 "<div class='dest-l'><span class='sdot' style='background:var(--accent);opacity:.6'></span>"
@@ -307,8 +335,10 @@ static const char INDEX_HTML[] =
 "const twOn=cfgLoaded?$('en_tw').checked:(d.multistream?!!d.enable_twitch:(d.preset==='twitch'));"
 "const ytOn=cfgLoaded?$('en_yt').checked:(d.multistream?!!d.enable_youtube:(d.preset==='youtube'));"
 "const fbOn=cfgLoaded?$('en_fb').checked:(d.multistream?!!d.enable_facebook:(d.preset==='facebook'));"
+"const ttOn=cfgLoaded?$('en_tt').checked:(d.multistream?!!d.enable_tiktok:(d.preset==='tiktok'));"
+"const kkOn=cfgLoaded?$('en_kk').checked:(d.multistream?!!d.enable_kick:(d.preset==='kick'));"
 "const cdests=d.custom_dests||[];"
-"if(twOn)activeNames.push('Twitch');if(ytOn)activeNames.push('YouTube');if(fbOn)activeNames.push('Facebook');"
+"if(twOn)activeNames.push('Twitch');if(ytOn)activeNames.push('YouTube');if(fbOn)activeNames.push('Facebook');if(ttOn)activeNames.push('TikTok');if(kkOn)activeNames.push('Kick');"
 "cdests.forEach(c=>{if(c.enabled)activeNames.push(c.name||'Custom RTMP');});"
 "if(d.state==='LIVE'){sw.className='state s-live';st.textContent='Live';ss.textContent=(activeNames.join(' + ')||'Streaming')+' · '+d.width+'x'+d.height+' @ '+d.fps+' fps';hp.textContent='Live';}"
 "else if(d.state==='CONNECTING'||d.state==='RECONNECTING'){sw.className='state s-conn';st.textContent=d.state==='CONNECTING'?'Connecting…':'Reconnecting…';ss.textContent=activeNames.join(' + ')||'Ingest';hp.textContent='Connecting';}"
@@ -337,10 +367,14 @@ static const char INDEX_HTML[] =
 "const fs=$('fb_sub');fs.textContent=fbL?((fa.page_name||'Facebook Live')+' · Ready'):(d.has_facebook_key?'Stream key saved':'Not linked');"
 "fs.className='dest-sub'+(fbL||d.has_facebook_key?' ok':'');"
 "$('fb_link').classList.toggle('hidden',fbL);$('fb_unlink').classList.toggle('hidden',!fbL);$('fbAppBox').classList.toggle('hidden',!!fa.has_default_app);setCodeBox('fb_code',fa);"
+"const tts=$('tt_sub');tts.textContent=(d.tiktok_url&&d.has_tiktok_key)?'Configured · Ready':(d.has_tiktok_key?'Key saved (set Server URL)':'Not configured');"
+"tts.className='dest-sub'+((d.tiktok_url&&d.has_tiktok_key)?' ok':'');"
+"const kks=$('kk_sub');kks.textContent=(d.kick_url&&d.has_kick_key)?'Configured · Ready':(d.has_kick_key?'Key saved (set URL)':'Not configured');"
+"kks.className='dest-sub'+((d.kick_url&&d.has_kick_key)?' ok':'');"
 "renderCustomList(cdests);"
 "$('cuAddWrap').classList.toggle('hidden',cdests.length>=4);"
 "$('metaBox').classList.toggle('hidden',!(twL||ytL||fbL));$('yt_priv').classList.toggle('hidden',!(ytL||fbL));$('stream_desc').classList.toggle('hidden',!(ytL||fbL));"
-"if(!cfgLoaded){cfgLoaded=true;$('en_tw').checked=twOn;$('en_yt').checked=ytOn;$('en_fb').checked=fbOn;"
+"if(!cfgLoaded){cfgLoaded=true;$('en_tw').checked=twOn;$('en_yt').checked=ytOn;$('en_fb').checked=fbOn;$('en_tt').checked=ttOn;$('en_kk').checked=kkOn;$('tiktok_url').value=d.tiktok_url||'';$('kick_url').value=d.kick_url||'';"
 "$('height').value=String(d.height);$('fps').value=String(d.fps);"
 "$('video_kbps').value=d.video_kbps;$('audio_kbps').value=d.audio_kbps;$('audio_codec').value=String(d.audio_codec||0);"
 "$('full_screen').checked=!!d.full_screen;$('include_mic').checked=!!d.include_mic;$('display_comments').checked=!!d.display_comments;$('overlay_pos').value=d.overlay_pos||'bottomRight';$('auto_reconnect').checked=!!d.auto_reconnect;}}catch(e){}}"
@@ -365,11 +399,11 @@ static const char INDEX_HTML[] =
 "'<button class=\"btn btn-quiet btn-sm\" onclick=\"delCustom('+i+')\">Delete</button>'+"
 "'</div></div></div>';"
 "}).join('');}"
-"function buildCfg(extra){const tw=$('en_tw').checked?1:0,yt=$('en_yt').checked?1:0,fb=$('en_fb').checked?1:0;"
+"function buildCfg(extra){const tw=$('en_tw').checked?1:0,yt=$('en_yt').checked?1:0,fb=$('en_fb').checked?1:0,tt=$('en_tt').checked?1:0,kk=$('en_kk').checked?1:0;"
 "const cdests=(lastData&&lastData.custom_dests)||[];"
 "const cuCnt=cdests.filter(c=>c.enabled).length;const cu=cuCnt>0?1:0;"
-"const multi=(tw+yt+fb+cuCnt)>1?1:0;const preset=tw?'twitch':(yt?'youtube':(fb?'facebook':'custom'));"
-"return Object.assign({preset:preset,multistream:multi,enable_twitch:tw,enable_youtube:yt,enable_facebook:fb,enable_custom:cu,"
+"const multi=(tw+yt+fb+tt+kk+cuCnt)>1?1:0;const preset=tw?'twitch':(yt?'youtube':(fb?'facebook':(tt?'tiktok':(kk?'kick':'custom'))));"
+"return Object.assign({preset:preset,multistream:multi,enable_twitch:tw,enable_youtube:yt,enable_facebook:fb,enable_tiktok:tt,enable_kick:kk,enable_custom:cu,"
 "height:Number($('height').value),fps:Number($('fps').value),video_kbps:Number($('video_kbps').value),"
 "audio_kbps:Number($('audio_kbps').value),audio_codec:Number($('audio_codec').value),"
 "full_screen:$('full_screen').checked?1:0,include_mic:$('include_mic').checked?1:0,"
@@ -377,6 +411,8 @@ static const char INDEX_HTML[] =
 "async function saveCfg(extra){const r=await fetch('/api/config',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(buildCfg(extra))});"
 "if(r.ok){const m=$('saveMsg');m.textContent='Saved';setTimeout(()=>m.textContent='',1400);poll();}}"
 "async function saveKey(p,inp){const v=$(inp).value.trim();if(!v)return;const ex={};ex[p+'_key']=v;await saveCfg(ex);$(inp).value='';tog(inp.replace('_key','_drawer'));}"
+"async function saveTikTok(){const u=$('tiktok_url').value.trim(),k=$('tt_key').value.trim();const ex={tiktok_url:u};if(k)ex.tiktok_key=k;await saveCfg(ex);$('tt_key').value='';tog('tt_drawer');}"
+"async function saveKick(){const u=$('kick_url').value.trim(),k=$('kk_key').value.trim();const ex={kick_url:u};if(k)ex.kick_key=k;await saveCfg(ex);$('kk_key').value='';tog('kk_drawer');}"
 "async function addCustom(){const nm=$('cu_new_name').value.trim(),u=$('cu_new_url').value.trim(),k=$('cu_new_key').value.trim();"
 "if(!u)return;const r=await fetch('/api/custom/save',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({idx:99,name:nm||'Custom RTMP',url:u,key:k,enabled:1})});"
 "if(r.ok){$('cu_new_name').value='';$('cu_new_url').value='';$('cu_new_key').value='';tog('cu_add_drawer');lastCuSig='';poll();}}"
@@ -547,11 +583,13 @@ static void handle_client(int fd) {
     } else if (strcmp(method, "GET") == 0 && strcmp(path, "/api/status") == 0) {
         bng_status_t st;
         broadcast_get_status(&st);
-        char e_url[1024], e_tw[512], e_yt[512], e_fb[512], e_cu[1024], e_err[384], e_pre[64];
+        char e_url[1024], e_tw[512], e_yt[512], e_fb[512], e_tt[1024], e_kk[1024], e_cu[1024], e_err[384], e_pre[64];
         json_escape_str(bng_config_active_url(&st.cfg), e_url, sizeof(e_url));
         json_escape_str(st.cfg.twitch_url, e_tw, sizeof(e_tw));
         json_escape_str(st.cfg.youtube_url, e_yt, sizeof(e_yt));
         json_escape_str(st.cfg.facebook_url, e_fb, sizeof(e_fb));
+        json_escape_str(st.cfg.tiktok_url, e_tt, sizeof(e_tt));
+        json_escape_str(st.cfg.kick_url, e_kk, sizeof(e_kk));
         json_escape_str(st.cfg.custom_url, e_cu, sizeof(e_cu));
         json_escape_str(st.last_error, e_err, sizeof(e_err));
         json_escape_str(st.cfg.preset, e_pre, sizeof(e_pre));
@@ -559,6 +597,8 @@ static void handle_client(int fd) {
         int h_tw = st.cfg.keys.twitch_key[0] ? 1 : 0;
         int h_yt = st.cfg.keys.youtube_key[0] ? 1 : 0;
         int h_fb = st.cfg.keys.facebook_key[0] ? 1 : 0;
+        int h_tt = st.cfg.keys.tiktok_key[0] ? 1 : 0;
+        int h_kk = st.cfg.keys.kick_key[0] ? 1 : 0;
         int h_cu = st.cfg.keys.custom_key[0] ? 1 : 0;
         int h_ck[BNG_MAX_CUSTOM_DESTS] = {0};
         for (uint32_t ci = 0; ci < st.cfg.custom_count && ci < BNG_MAX_CUSTOM_DESTS; ci++) {
@@ -649,12 +689,12 @@ static void handle_client(int fd) {
             "\"video_frames\":%llu,\"audio_frames\":%llu,\"bytes_sent\":%llu,"
             "\"cur_fps\":%u,\"cur_kbps\":%u,\"audio_active\":%d,\"viewer_count\":%d,"
             "\"last_error\":\"%s\",\"has_stream_key\":%d,"
-            "\"has_twitch_key\":%d,\"has_youtube_key\":%d,\"has_facebook_key\":%d,\"has_custom_key\":%d,"
+            "\"has_twitch_key\":%d,\"has_youtube_key\":%d,\"has_facebook_key\":%d,\"has_tiktok_key\":%d,\"has_kick_key\":%d,\"has_custom_key\":%d,"
             "\"preset\":\"%s\",\"rtmp_url\":\"%s\","
-            "\"twitch_url\":\"%s\",\"youtube_url\":\"%s\",\"facebook_url\":\"%s\",\"custom_url\":\"%s\","
+            "\"twitch_url\":\"%s\",\"youtube_url\":\"%s\",\"facebook_url\":\"%s\",\"tiktok_url\":\"%s\",\"kick_url\":\"%s\",\"custom_url\":\"%s\","
             "\"width\":%u,\"height\":%u,\"fps\":%u,\"video_kbps\":%u,\"audio_kbps\":%u,\"audio_codec\":%u,"
             "\"full_screen\":%u,\"auto_reconnect\":%u,\"display_comments\":%u,\"include_mic\":%u,\"overlay_pos\":\"%s\","
-            "\"multistream\":%u,\"enable_twitch\":%u,\"enable_youtube\":%u,\"enable_facebook\":%u,\"enable_custom\":%u,"
+            "\"multistream\":%u,\"enable_twitch\":%u,\"enable_youtube\":%u,\"enable_facebook\":%u,\"enable_tiktok\":%u,\"enable_kick\":%u,\"enable_custom\":%u,"
             "\"custom_dests\":%s,"
             "\"twitch_auth\":{\"state\":\"%s\",\"user_code\":\"%s\",\"verification_uri\":\"%s\","
             "\"login\":\"%s\",\"error\":\"%s\",\"client_id\":\"%s\"},"
@@ -669,12 +709,12 @@ static void handle_client(int fd) {
             (unsigned long long)st.audio_frames,
             (unsigned long long)st.bytes_sent,
             st.cur_fps, st.cur_kbps, st.audio_active, st.viewer_count,
-            e_err, h_act, h_tw, h_yt, h_fb, h_cu,
-            e_pre, e_url, e_tw, e_yt, e_fb, e_cu,
+            e_err, h_act, h_tw, h_yt, h_fb, h_tt, h_kk, h_cu,
+            e_pre, e_url, e_tw, e_yt, e_fb, e_tt, e_kk, e_cu,
             st.cfg.width, st.cfg.height,
             st.cfg.fps, st.cfg.video_kbps, st.cfg.audio_kbps, st.cfg.audio_codec,
             st.cfg.full_screen, st.cfg.auto_reconnect, st.cfg.display_comments, st.cfg.include_mic, st.cfg.overlay_pos,
-            st.cfg.multistream, st.cfg.enable_twitch, st.cfg.enable_youtube, st.cfg.enable_facebook, st.cfg.enable_custom,
+            st.cfg.multistream, st.cfg.enable_twitch, st.cfg.enable_youtube, st.cfg.enable_facebook, st.cfg.enable_tiktok, st.cfg.enable_kick, st.cfg.enable_custom,
             cjson,
             ta.state, e_tcode, e_turi, e_tlog, e_terr, e_cid,
             ya.state, e_ycode, e_yuri, e_ych, e_ybid, e_yerr, yt_has_def,
@@ -693,6 +733,8 @@ static void handle_client(int fd) {
                 if (strcmp(clear_k, "twitch") == 0)        nc.keys.twitch_key[0] = '\0';
                 else if (strcmp(clear_k, "youtube") == 0)  nc.keys.youtube_key[0] = '\0';
                 else if (strcmp(clear_k, "facebook") == 0) nc.keys.facebook_key[0] = '\0';
+                else if (strcmp(clear_k, "tiktok") == 0)   nc.keys.tiktok_key[0] = '\0';
+                else if (strcmp(clear_k, "kick") == 0)     nc.keys.kick_key[0] = '\0';
                 else if (strcmp(clear_k, "custom") == 0)   nc.keys.custom_key[0] = '\0';
                 preserve = 0;
             }
@@ -709,6 +751,8 @@ static void handle_client(int fd) {
             jstr(body, "twitch_url", nc.twitch_url, sizeof(nc.twitch_url));
             jstr(body, "youtube_url", nc.youtube_url, sizeof(nc.youtube_url));
             jstr(body, "facebook_url", nc.facebook_url, sizeof(nc.facebook_url));
+            jstr(body, "tiktok_url", nc.tiktok_url, sizeof(nc.tiktok_url));
+            jstr(body, "kick_url", nc.kick_url, sizeof(nc.kick_url));
             jstr(body, "custom_url", nc.custom_url, sizeof(nc.custom_url));
 
             char sk[256] = {0};
@@ -730,6 +774,12 @@ static void handle_client(int fd) {
             if (jstr(body, "facebook_key", sk, sizeof(sk)) == 0 && sk[0])
                 snprintf(nc.keys.facebook_key, sizeof(nc.keys.facebook_key), "%s", sk);
             memset(sk, 0, sizeof(sk));
+            if (jstr(body, "tiktok_key", sk, sizeof(sk)) == 0 && sk[0])
+                snprintf(nc.keys.tiktok_key, sizeof(nc.keys.tiktok_key), "%s", sk);
+            memset(sk, 0, sizeof(sk));
+            if (jstr(body, "kick_key", sk, sizeof(sk)) == 0 && sk[0])
+                snprintf(nc.keys.kick_key, sizeof(nc.keys.kick_key), "%s", sk);
+            memset(sk, 0, sizeof(sk));
             if (jstr(body, "custom_key", sk, sizeof(sk)) == 0 && sk[0])
                 snprintf(nc.keys.custom_key, sizeof(nc.keys.custom_key), "%s", sk);
             memset(sk, 0, sizeof(sk));
@@ -748,6 +798,8 @@ static void handle_client(int fd) {
             ju32(body, "enable_twitch", &nc.enable_twitch);
             ju32(body, "enable_youtube", &nc.enable_youtube);
             ju32(body, "enable_facebook", &nc.enable_facebook);
+            ju32(body, "enable_tiktok", &nc.enable_tiktok);
+            ju32(body, "enable_kick", &nc.enable_kick);
             ju32(body, "enable_custom", &nc.enable_custom);
             uint32_t recalc = 0;
             if (ju32(body, "recalc", &recalc) == 0 && recalc) {

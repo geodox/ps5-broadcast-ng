@@ -38,6 +38,10 @@ typedef struct bng_vault_keys {
     char facebook_target_id[64];
     char facebook_page_name[128];
     char facebook_video_id[64];
+    /* TikTok Live RTMP stream key (v4 extension, appended for lossless v1/v2/v3 migration) */
+    char tiktok_key[256];
+    /* Kick RTMPS stream key (v5 extension, appended for lossless v1..v4 migration) */
+    char kick_key[256];
 } bng_vault_keys_t;
 
 /* Load and decrypt stream keys from BNG_VAULT_PATH. Returns 0 on success. */

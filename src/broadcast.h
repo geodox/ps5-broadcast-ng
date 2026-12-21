@@ -13,7 +13,7 @@ typedef enum bng_state {
     BNG_STATE_ERROR,
 } bng_state_t;
 
-#define BNG_MAX_TARGETS (3 + BNG_MAX_CUSTOM_DESTS)
+#define BNG_MAX_TARGETS (5 + BNG_MAX_CUSTOM_DESTS)
 
 typedef struct bng_target_status {
     const char *id;

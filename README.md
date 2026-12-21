@@ -4,7 +4,7 @@
 
 # ps5-broadcast-ng
 
-**Native PS5 Broadcast to Twitch, YouTube, Facebook Live, multiple Custom RTMP/RTMPS servers, and simultaneous Multistream — up to 4K60, with zero PSN.**
+**Native PS5 Broadcast to Twitch, YouTube, Facebook Live, TikTok Live, Kick, multiple Custom RTMP/RTMPS servers, and simultaneous Multistream — up to 4K60, with zero PSN.**
 
 No PSN account, no PC, no capture card, and no developer apps to create.
 Everything runs in memory from a single ELF payload — a reboot returns your console to stock.
@@ -12,7 +12,7 @@ Everything runs in memory from a single ELF payload — a reboot returns your co
 [![PS5](https://img.shields.io/badge/Platform-PlayStation%205-174B91?style=for-the-badge)](#before-installing)
 [![Firmware](https://img.shields.io/badge/Firmware-11.00%20%E2%80%93%2013.60-168E78?style=for-the-badge)](#before-installing)
 [![Streaming](https://img.shields.io/badge/Protocol-RTMP%20%2F%20RTMPS%20%2F%20E--RTMP-9146FF?style=for-the-badge)](#features)
-[![Multistream](https://img.shields.io/badge/Multistream-Twitch%20%2B%20YouTube%20%2B%20Facebook%20%2B%20Custom-FF3B30?style=for-the-badge)](#simultaneous-multistream)
+[![Multistream](https://img.shields.io/badge/Multistream-Twitch%20%2B%20YT%20%2B%20FB%20%2B%20TikTok%20%2B%20Kick-FF3B30?style=for-the-badge)](#simultaneous-multistream)
 [![MIT License](https://img.shields.io/badge/License-MIT-556477?style=for-the-badge)](LICENSE)
 [![Discord](https://img.shields.io/badge/Discord-Join%20Server-5865F2?style=for-the-badge&logo=discord&logoColor=white)](https://discord.gg/VEAsPEMkYg)
 [![Ko-fi](https://img.shields.io/badge/Support-Ko--fi-FF5E5B?style=for-the-badge&logo=ko-fi&logoColor=white)](https://ko-fi.com/geodox)
@@ -75,7 +75,7 @@ Download the latest `ps5-broadcast-ng.elf` from [GitHub Releases](https://github
 
 Re-enables Sony's native **Broadcast** menu in the PS5 Control Center (`ServiceSelection`, `BroadcastSetup`, `BroadcastOptions`, `OnAir`, `ConfirmStop`) without PSN sign-in:
 
-- **Native Change Service Multistream Toggles:** Linked destinations (**Twitch**, **YouTube**, **Facebook Live**, and your configured **Custom RTMP** servers) appear with native PS5 checkboxes (`✕` to toggle ON/OFF for multistream, `□` to open an active service's native Setup panel, with native PS5 button hints underneath). Unlinked services are automatically hidden.
+- **Native Change Service Multistream Toggles:** Linked/configured destinations (**Twitch**, **YouTube**, **Facebook Live**, **TikTok Live**, **Kick**, and your **Custom RTMP** servers) appear with brand icons and native PS5 checkboxes (`✕` to toggle ON/OFF for multistream, `□` to open an active service's native Setup panel, with native PS5 button hints underneath). Unlinked services are automatically hidden.
 - **1440p & 4K in Native Video Quality:** Adds `2560 × 1440` and `3840 × 2160` (30/60 fps) directly into PS5's native **Broadcast Options → Video Quality** dropdown.
 - Entering a stream title (or YouTube/Facebook description & privacy) updates your channel automatically — and syncs your Twitch game category.
 - Live uptime and viewer count feed directly into PS5's native **OnAir** card.
@@ -85,11 +85,12 @@ Re-enables Sony's native **Broadcast** menu in the PS5 Control Center (`ServiceS
 - **Twitch (Helix OAuth):** Device Code Grant login (`twitch.tv/activate`), automatic stream key fetch, automatic token refresh, stream title & game category sync (`PATCH /helix/channels`), and live viewer count (`GET /helix/streams`).
 - **YouTube (Data API v3):** Device Code Grant login (`google.com/device`), automatic stream key creation/fetch, automatic `liveBroadcast` creation & binding (`enableAutoStart` + `enableAutoStop`) so streams appear live on your channel immediately, title/description/privacy updates, and live viewer count.
 - **Facebook Live (Graph API):** Device Login (`facebook.com/device`) with automatic `LIVE_NOW` broadcast creation & RTMPS ingest (`rtmps://live-api-s.facebook.com:443/rtmp`), title/description/privacy (`Public` / `Friends` / `Only Me`) sync, live viewer count, and live comments — plus manual Live Producer persistent stream-key fallback.
-- **Multiple Custom RTMP / RTMPS (up to 4):** Add, label, edit, delete, and individually toggle up to 4 custom `rtmp://` or `rtmps://` servers (Kick, Restream, self-hosted NGINX/MediaMTX, etc.) with standard AAC-LC or Enhanced RTMP v2 Opus.
+- **TikTok Live & Kick (Built-in RTMP/RTMPS):** Dedicated destination rows in `:8090` and PS5 **Change Service** (with brand icons, pre-filled Kick global RTMPS ingest, and encrypted stream keys in `vault.bin`).
+- **Multiple Custom RTMP / RTMPS (up to 4):** Add, label, edit, delete, and individually toggle up to 4 custom `rtmp://` or `rtmps://` servers (Restream, self-hosted NGINX/MediaMTX, etc.) with standard AAC-LC or Enhanced RTMP v2 Opus.
 
 ### Simultaneous Multistream
 
-Toggle on **2 or more destinations** (any combination of **Twitch**, **YouTube**, **Facebook Live**, and up to **4 Custom RTMP** servers) from PS5's native **Change Service** panel or `:8090` to stream to all of them simultaneously from a **single hardware H.264 encode**:
+Toggle on **2 or more destinations** (any combination of **Twitch**, **YouTube**, **Facebook Live**, **TikTok Live**, **Kick**, and up to **4 Custom RTMP** servers) from PS5's native **Change Service** panel or `:8090` to stream to all of them simultaneously from a **single hardware H.264 encode**:
 
 - Each destination runs on its own isolated sender thread and bounded packet queue — a slow or dropped connection on one platform never stalls the others.
 - Clickable green **`LIVE ↗`** badges in `:8090` jump straight to your live Twitch channel or YouTube watch page.
@@ -172,7 +173,7 @@ PRIVACY.md      privacy policy for local OAuth linking
 - **Ko-fi supporters** — thank you for [supporting development](https://ko-fi.com/geodox). You keep these projects going.
 - **Testers** — everyone who tested early builds and shared logs on [Discord](https://discord.gg/VEAsPEMkYg) or [GitHub Issues](https://github.com/geodox/ps5-broadcast-ng/issues).
 
-This is an independent, unofficial community homebrew project. It is not affiliated with or endorsed by Sony Interactive Entertainment, PlayStation, Twitch, YouTube, or Meta/Facebook.
+This is an independent, unofficial community homebrew project. It is not affiliated with or endorsed by Sony Interactive Entertainment, PlayStation, Twitch, YouTube, Meta/Facebook, TikTok, or Kick.
 
 ## License
 
