@@ -31,6 +31,8 @@ typedef int (*fn_get_non_vcl2_t)(const void *req28, void *out1a8);
 typedef int (*fn_read_video_t)(uint64_t handle, void *buf, uint64_t cap, void *info70, int flags);
 typedef int (*fn_read_audio_t)(uint64_t handle, void *buf, uint64_t cap, void *info10, int flags);
 typedef int (*fn_req_keyframe_t)(uint64_t handle);
+typedef int (*fn_set_vol_t)(uint64_t handle, float vol);
+typedef int (*fn_set_vol_rec_t)(float vol);
 
 typedef int (*fn_ra_slot_t)(uint32_t fid, uint32_t *slot, uint32_t *x);
 typedef int (*fn_ra_change_state_t)(uint32_t fid, const char *state, uint32_t arg3, uint32_t pid);
@@ -60,6 +62,10 @@ static struct {
     fn_read_video_t    ReadVideo;
     fn_read_audio_t    ReadAudio;
     fn_req_keyframe_t  RequestKeyFrame;
+    fn_set_vol_t       SetAudioOutVolume;
+    fn_set_vol_t       SetMicVolume;
+    fn_set_vol_rec_t   SetAudioOutVolumeForRec;
+    fn_set_vol_rec_t   SetMicVolumeForRec;
     fn_ra_slot_t         ra_slot;
     fn_ra_change_state_t ra_change_state;
     fn_ra_set_cb_t       ra_set_cb;
@@ -235,6 +241,12 @@ int stream_avcap_global_init(void) {
     R(ReadAudio,                   "WhsHggqdwcg");
     R(RequestKeyFrame,             "YaXDckFygvw");
     #undef R
+
+    /* Optional hardware mic/game volume controls (present on 11.00–13.60) */
+    g_av.SetAudioOutVolume       = (fn_set_vol_t)kernel_dynlib_resolve(me, (uint32_t)h, "4S4mGtzLmyI");
+    g_av.SetMicVolume            = (fn_set_vol_t)kernel_dynlib_resolve(me, (uint32_t)h, "BPgql5PsMKo");
+    g_av.SetAudioOutVolumeForRec = (fn_set_vol_rec_t)kernel_dynlib_resolve(me, (uint32_t)h, "0W6GB-ecnK0");
+    g_av.SetMicVolumeForRec      = (fn_set_vol_rec_t)kernel_dynlib_resolve(me, (uint32_t)h, "2Lv-4HVkqO4");
 
     g_av.loaded = 1;
     slog("[avcap] resolved all libSceAvcap2 + ResourceArbitrator NIDs\n");
@@ -510,23 +522,19 @@ stream_avcap_t *stream_avcap_open(const stream_avcap_cfg_t *cfg) {
     c->v_started = 1;
     g_av.RequestKeyFrame(c->vh);
 
-    rc = open_audio(c);
-    if (rc < 0)
-        slog("[avcap] audio capture not available yet: %#x (retrying while live)\n", rc);
-
     c->vcap = (res_code >= 5) ? 0x300000 : 0x17e800; /* largest encoded frame */
     c->vbuf = aligned_alloc(64, c->vcap);
     c->acap = 0x2000;
     c->abuf = aligned_alloc(64, c->acap);
     if (!c->vbuf || !c->abuf) goto fail;
 
-    if (cfg->include_mic) {
-        if (mic_cap_start() == 0) c->mic_started = 1;
-    }
+    rc = open_audio(c);
+    if (rc < 0)
+        slog("[avcap] audio capture not available yet: %#x (retrying while live)\n", rc);
 
     slog("[avcap] opened %ux%u@%u %u bps source=%u (vh=%#lx ah=%#lx opus=%p mic=%d)\n",
          cfg->width, cfg->height, fps_num, bitrate, vsource,
-         (unsigned long)c->vh, (unsigned long)c->ah, (void *)c->opus, c->mic_started);
+         (unsigned long)c->vh, (unsigned long)c->ah, (void *)c->opus, cfg->include_mic);
     return c;
 
 fail:
@@ -539,42 +547,73 @@ fail:
 #define AVCAP_AUDIO_AAC  1u /* SceAvCapture encodes AAC-LC (sceM4aacEnc): 48 kHz stereo */
 #define AVCAP_AUDIO_OPUS 2u /* SceAvCapture encodes Opus: 48 kHz stereo, 20 ms frames */
 
-/* OpenAudio on profile 5 (share ring) or profile 2 (Remote Play 4K) + Start. */
+/* OpenAudio on profile 5 (share ring), profile 1/0 (GameLiveStreaming/VideoRecording
+ * when include_mic is enabled so SceAvCapture mixes DualSense/USB mic natively),
+ * or profile 2 (Remote Play 4K) + Start. */
 static int open_audio_fmt(stream_avcap_t *c, uint32_t format, uint64_t *out_ah) {
-    uint8_t ap[0x38] = {0};
-    put64(ap + 0x00, 0x38);
-    put64(ap + 0x08, 0x18);
+    uint32_t profiles[3];
+    int nprof = 0;
     if (c->use_rp4k) {
-        put32(ap + 0x10, 2); /* per-client audio device class */
-        put32(ap + 0x14, 2); /* Remote Play system mix */
-        put32(ap + 0x18, format == AVCAP_AUDIO_AAC ? AVCAP_AUDIO_AAC : AVCAP_AUDIO_PCM);
-        put32(ap + 0x1c, RA_FID_REMOTEPLAY_4K);
-        if (format == AVCAP_AUDIO_AAC) {
-            put32(ap + 0x28, c->cfg.audio_bps ? c->cfg.audio_bps : 128000u);
-        }
+        profiles[nprof++] = 2u; /* Remote Play system mix */
+    } else if (c->cfg.include_mic) {
+        profiles[nprof++] = 1u; /* GameLiveStreaming (shm_acap.aux) */
+        profiles[nprof++] = 0u; /* VideoRecording (shm_acap.restrict) */
+        profiles[nprof++] = 5u; /* ShareScreen fallback */
     } else {
-        put32(ap + 0x10, 0);
-        put32(ap + 0x14, 5);
-        put32(ap + 0x18, format);
-        if (format == AVCAP_AUDIO_AAC) {
-            put32(ap + 0x1c, RA_FID_SCREEN_SHARE);
-            put32(ap + 0x28, c->cfg.audio_bps ? c->cfg.audio_bps : 128000u);
-        } else if (format == AVCAP_AUDIO_OPUS) {
-            put32(ap + 0x1c, RA_FID_SCREEN_SHARE); /* feature id for the encoder registration */
-            put32(ap + 0x28, c->cfg.audio_bps ? c->cfg.audio_bps : 128000u);
-            put32(ap + 0x30, 0);                   /* 960-sample frames */
+        profiles[nprof++] = 5u; /* ShareScreen (shm_acap.share, game-only) */
+    }
+
+    int last_rc = -1;
+    for (int pi = 0; pi < nprof; pi++) {
+        uint32_t prof = profiles[pi];
+        uint8_t ap[0x38] = {0};
+        put64(ap + 0x00, 0x38);
+        put64(ap + 0x08, 0x18);
+        if (c->use_rp4k) {
+            put32(ap + 0x10, 2); /* per-client audio device class */
+            put32(ap + 0x14, prof);
+            put32(ap + 0x18, format == AVCAP_AUDIO_AAC ? AVCAP_AUDIO_AAC : AVCAP_AUDIO_PCM);
+            put32(ap + 0x1c, RA_FID_REMOTEPLAY_4K);
+            if (format == AVCAP_AUDIO_AAC) {
+                put32(ap + 0x28, c->cfg.audio_bps ? c->cfg.audio_bps : 128000u);
+            }
+        } else {
+            put32(ap + 0x10, 0);
+            put32(ap + 0x14, prof);
+            put32(ap + 0x18, format);
+            if (format == AVCAP_AUDIO_AAC) {
+                put32(ap + 0x1c, RA_FID_SCREEN_SHARE);
+                put32(ap + 0x28, c->cfg.audio_bps ? c->cfg.audio_bps : 128000u);
+            } else if (format == AVCAP_AUDIO_OPUS) {
+                put32(ap + 0x1c, RA_FID_SCREEN_SHARE);
+                put32(ap + 0x28, c->cfg.audio_bps ? c->cfg.audio_bps : 128000u);
+                put32(ap + 0x30, 0); /* 960-sample frames */
+            }
         }
+        uint64_t ah = 0;
+        int rc = g_av.OpenAudio(&ah, ap, 0);
+        if (rc < 0) {
+            last_rc = rc;
+            continue;
+        }
+        if (c->cfg.include_mic) {
+            int rm = g_av.SetMicVolume ? g_av.SetMicVolume(ah, 1.0f) : -1;
+            int ra = g_av.SetAudioOutVolume ? g_av.SetAudioOutVolume(ah, 1.0f) : -1;
+            int rmr = g_av.SetMicVolumeForRec ? g_av.SetMicVolumeForRec(1.0f) : -1;
+            int rar = g_av.SetAudioOutVolumeForRec ? g_av.SetAudioOutVolumeForRec(1.0f) : -1;
+            slog("[avcap] mic mix enabled (profile=%u fmt=%u): SetMicVol=%#x SetAudVol=%#x RecMic=%#x RecAud=%#x\n",
+                 prof, format, rm, ra, rmr, rar);
+        }
+        rc = g_av.Start(ah);
+        if (rc < 0) {
+            g_av.Close(ah);
+            last_rc = rc;
+            continue;
+        }
+        *out_ah = ah;
+        return 0;
     }
-    uint64_t ah = 0;
-    int rc = g_av.OpenAudio(&ah, ap, 0);
-    if (rc < 0) return rc;
-    rc = g_av.Start(ah);
-    if (rc < 0) {
-        g_av.Close(ah);
-        return rc;
-    }
-    *out_ah = ah;
-    return 0;
+    return last_rc;
 }
 
 static int init_fdk_aac(stream_avcap_t *c) {

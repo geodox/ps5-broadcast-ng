@@ -101,7 +101,7 @@ Toggle on **2 or more destinations** (any combination of **Twitch**, **YouTube**
 
 - **Hardware H.264:** **720p**, **1080p**, **1440p**, and **4K** at **30** or **60 fps** with configurable bitrate (`1,000–25,000 kbps`). *(1440p/4K capture cannot run while Sony Remote Play is connected.)*
 - **Audio codecs:** Native hardware **48 kHz stereo AAC-LC** (default for Twitch/YouTube) or **Enhanced RTMP v2 Opus** (`64–320 kbps`), with sample-accurate PTS for smooth browser playback.
-- **Microphone mixing (optional):** Toggle **Include microphone** to capture DualSense or USB headset mic audio via `libSceAudioIn.sprx`, mix it into game audio, and encode with Fraunhofer **FDK-AAC** (or **libopus**).
+- **Microphone mixing (optional):** Toggle **Include microphone** to mix DualSense or USB headset mic audio natively into the broadcast stream via `libSceAvcap2`.
 - **Stream Home Screen (optional):** Toggle **Stream Home screen** to include PS5 menus and Control Center when no game is running.
 - **Auto-reconnect:** Automatically reconnects dropped RTMP/RTMPS targets without stopping capture.
 
