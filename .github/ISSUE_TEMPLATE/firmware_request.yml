@@ -1,0 +1,37 @@
+name: Firmware Support Request
+description: Request support for an unsupported PS5 firmware (11.xx+)
+labels: ["firmware"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        > **IMPORTANT — DO NOT UPLOAD SONY BINARIES OR DUMP ZIPS TO GITHUB ISSUES.**
+        > If firmware files are needed to verify offsets/NIDs, share them privately on [Discord](https://discord.gg/VEAsPEMkYg).
+        > Currently verified firmwares: **11.00, 11.20, 11.60, 12.60, 13.20, 13.40, 13.60**.
+
+  - type: input
+    id: firmware
+    attributes:
+      label: PS5 Firmware Version
+      placeholder: "e.g. 11.40, 12.40, 13.00"
+    validations:
+      required: true
+
+  - type: dropdown
+    id: model
+    attributes:
+      label: PS5 Model
+      options:
+        - "PS5 Base (Fat)"
+        - "PS5 Slim"
+        - "PS5 Pro"
+    validations:
+      required: true
+
+  - type: textarea
+    id: notes
+    attributes:
+      label: Additional Details
+      description: Confirm whether you are able to test builds on this firmware (and include `http://<ps5-ip>:8090/api/logs` if you already tried running the latest release).
+    validations:
+      required: false

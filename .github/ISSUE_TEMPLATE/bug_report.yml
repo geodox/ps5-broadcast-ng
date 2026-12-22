@@ -1,0 +1,108 @@
+name: Bug Report
+description: Report a bug on a supported PS5 firmware (broadcast-ng.log required)
+labels: ["bug"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        > **Before opening an issue:**
+        > 1. Download and test the **[latest release](https://github.com/geodox/ps5-broadcast-ng/releases)** of `ps5-broadcast-ng.elf`.
+        > 2. Read the **[FAQ section](https://github.com/geodox/ps5-broadcast-ng#faq)** in the README.
+        > 3. Grab **`broadcast-ng.log`** from **`http://<ps5-ip>:8090/api/logs`** (or via FTP at `/data/broadcast-ng/broadcast-ng.log`). Stream keys and OAuth tokens are automatically redacted. Reports without logs cannot be diagnosed.
+
+  - type: checkboxes
+    id: preflight
+    attributes:
+      label: Pre-flight checklist
+      options:
+        - label: I tested on the latest release from GitHub Releases (https://github.com/geodox/ps5-broadcast-ng/releases)
+          required: true
+        - label: I read the FAQ section in the README
+          required: true
+        - label: I have attached or pasted my `broadcast-ng.log` below (and double-checked that no manual stream key is included)
+          required: true
+
+  - type: input
+    id: version
+    attributes:
+      label: ps5-broadcast-ng Version
+      description: Shown on line 1 of `broadcast-ng.log` and at the bottom of `http://<ps5-ip>:8090/` (e.g. `26.12.21a (d6c1919)`).
+      placeholder: "26.12.21a (d6c1919)"
+    validations:
+      required: true
+
+  - type: dropdown
+    id: firmware
+    attributes:
+      label: PS5 Firmware
+      options:
+        - "11.00"
+        - "11.20"
+        - "11.40"
+        - "11.60"
+        - "12.00"
+        - "12.02"
+        - "12.20"
+        - "12.40"
+        - "12.60"
+        - "12.70"
+        - "13.00"
+        - "13.20"
+        - "13.40"
+        - "13.42"
+        - "13.60"
+        - "Other (specify below)"
+    validations:
+      required: true
+
+  - type: dropdown
+    id: model
+    attributes:
+      label: PS5 Model
+      options:
+        - "PS5 Base (Fat)"
+        - "PS5 Slim"
+        - "PS5 Pro"
+    validations:
+      required: true
+
+  - type: input
+    id: loader
+    attributes:
+      label: Jailbreak & Payload Loader
+      description: How are you loading `ps5-broadcast-ng.elf`?
+      placeholder: "e.g. Y2JB + kstuff + elfldr (:9021) / Payload Manager"
+    validations:
+      required: true
+
+  - type: dropdown
+    id: category
+    attributes:
+      label: Issue Category
+      options:
+        - "PS5 Control Center Broadcast UI / Change Service"
+        - "Twitch / YouTube / Facebook linking (Device Login)"
+        - "Streaming (video / audio / mic mixing / disconnect)"
+        - "Multistream / TikTok / Kick / Custom RTMP"
+        - "Live Chat Overlay"
+        - "Crash / :8090 won't load / no log created"
+        - "Other"
+    validations:
+      required: true
+
+  - type: textarea
+    id: description
+    attributes:
+      label: What happened & steps to reproduce
+      description: Describe what you did, which destination(s) you used, what you expected, and what happened instead.
+    validations:
+      required: true
+
+  - type: textarea
+    id: log
+    attributes:
+      label: broadcast-ng.log (REQUIRED)
+      description: Download from `http://<ps5-ip>:8090/api/logs` or FTP `/data/broadcast-ng/broadcast-ng.log` and drag-and-drop the file here (or paste its contents).
+      placeholder: "Attach or paste /data/broadcast-ng/broadcast-ng.log here..."
+    validations:
+      required: true
